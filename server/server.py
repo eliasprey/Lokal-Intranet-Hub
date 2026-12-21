@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Lokal-Intranet-Hub: liefert die Seite (Ordner src/) aus und speichert Termine, Urlaube, Notizen und Shortcuts
-in einer SQLite-Datenbank, damit jedes Gerät dieselben Daten sieht. Das Depot kommt aus Parqet (Parqet Connect API).
+in einer SQLite-Datenbank, damit jedes Gerät dieselben Daten sieht. Das Depot kommt aus Parqet (Parqet Connect API),
+die Werte der Solarbank aus der Anker-Cloud.
 Braucht nur Python 3 (keine Zusatzpakete).
 
 Starten:  python3 server/server.py            → http://127.0.0.1:8080
@@ -17,6 +18,8 @@ Einstellungen über Umgebungsvariablen (im Docker-Image schon gesetzt):
   GITHUB_API         Adresse der GitHub-API (Standard https://api.github.com; zum Testen änderbar)
   SPOTIFY_ACCOUNTS, SPOTIFY_API  Adressen von Spotify (nur zum Testen ändern)
   PARQET_CONNECT     Adresse der Parqet Connect API (Standard https://connect.parqet.com; nur zum Testen ändern)
+  ANKER_API          eine Adresse für alle Anfragen an Anker (Standard: je nach Land ankerpower-api-eu.anker.com
+                     oder ankerpower-api.anker.com; nur zum Testen setzen)
   ZEITZONE           Zeitzone für die Uhrzeiten der Google-Termine (Standard Europe/Berlin)
   APP_VERSION        Commit, aus dem der laufende Code stammt (setzt das Docker-Image bzw. das Update)
   APP_DATUM          Zeitpunkt dieses Commits (ISO 8601) – daraus wird die angezeigte Version v<Jahr>.<Monat>.<Tag>;
@@ -29,7 +32,7 @@ Schnittstelle:
   GET  /api/daten[?warten=1] → { version, termine: { 'JJJJ-MM-TT': [{ id, zeit, text }] }, urlaube: [...], notizen,
                               profil: { name, hub, ort: { name, info, lat, lon, bundesland } | null }, shortcuts: [{ id, name, url }],
                               sicherheit: { pin, gesperrt, finanzen, finanzenStellen },
-                              parqet: { verbunden, fehler, clientId, rueckSprung } }
+                              parqet: { verbunden, fehler, clientId, rueckSprung }, anker: { verbunden, fehler, email, land } }
                             Mit "If-None-Match" kommt 304 zurück, solange sich nichts geändert hat.
   POST /api/aenderungen   ← [{ op, ... }, ...] – alle Änderungen eines Geräts, der Reihe nach (siehe aendern()).
                           → { version, abgelehnt: [...] } – ungültige Änderungen werden übersprungen.
@@ -43,13 +46,20 @@ Schnittstelle:
                             PIN der Finanzen samt seiner Länge (Einstellungen → Sicherheit)
   GET  /api/parqet/depot?zeitraum=1d|1w|1m|3m|ytd|1y|3y|5y|max
                           → { stand, portfolios: [name], summe: { wertStart, wertEnde, kursgewinn, realisiert, dividenden,
-                              gebuehren, steuern, ttwror, xirr }, verlauf: [[zeit, wert, kapital, performance]],
+                              dividendenNetto, gebuehren, steuern, ttwror, xirr }, verlauf: [[zeit, wert, kapital, performance]],
                               positionen: [{ id, name, art, kennung, portfolio, stueck, kaufKurs, kaufWert, kurs, waehrung,
                               kursZeit, startKurs, wert }] } – Depot aus Parqet, Beträge in Euro (siehe pq_aufbereiten())
   POST /api/parqet/verbinden        ← { clientId, rueckSprung } → { url } – Adresse der Anmeldung bei Parqet
   GET  /parqet/callback?code=…&state=…   Rücksprung von Parqet nach der Anmeldung (als Redirect-URL eintragen)
   POST /api/parqet/code             ← { adresse } – dasselbe von Hand: Adresse, auf die Parqet weitergeleitet hat
   POST /api/parqet/trennen
+  GET  /api/anker/stand   → { stand, anlagen: [{ id, name, solar, eingaenge: [W], ausgang, akku, ladestand, netzLaden, haus,
+                              netzBezug, einspeisung, zaehler: [name], aktualisiert, geraete: [{ name, modell, ladestand,
+                              solar, ausgang, akku, online, fehler }], statistik: { erzeugt, co2, gespart: { wert, einheit } },
+                              energie: { datum, erzeugt, verlauf: [['HH:MM', W]], tage: [['JJJJ-MM-TT', kWh]] } | null,
+                              energieFehler }] } – Solarbank aus der Anker-Cloud, Leistung in Watt, Akku + = lädt (siehe ak_szene())
+  POST /api/anker/verbinden         ← { email, passwort, land } – einmal anmelden; gespeichert wird nur das verschlüsselte Passwort
+  POST /api/anker/trennen
   GET  /api/google?von=JJJJ-MM-TT&bis=JJJJ-MM-TT → { kalender: [{ id, name, fehler }], termine: { 'JJJJ-MM-TT': [{ zeit, text, von?, bis? }] } }
                                            – Termine der verbundenen Google Kalender (höchstens 400 Tage)
   POST /api/google/kalender         ← { adresse } – Google Kalender über seine geheime iCal-Adresse verbinden
@@ -103,6 +113,7 @@ UPDATE_ZWEIG = os.environ.get('UPDATE_ZWEIG') or 'main'
 UPDATE_MINUTEN = float(os.environ.get('UPDATE_MINUTEN') or 15)
 GITHUB_API = (os.environ.get('GITHUB_API') or 'https://api.github.com').rstrip('/')
 PARQET = (os.environ.get('PARQET_CONNECT') or 'https://connect.parqet.com').rstrip('/')
+ANKER_API = (os.environ.get('ANKER_API') or '').rstrip('/')
 
 # ================= Datenbank =================
 DATENBANK.parent.mkdir(parents=True, exist_ok=True)
@@ -111,7 +122,7 @@ db.execute('PRAGMA journal_mode=WAL')
 db.executescript('''
   CREATE TABLE IF NOT EXISTS termine (id TEXT PRIMARY KEY, datum TEXT NOT NULL, zeit TEXT NOT NULL DEFAULT '', text TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS urlaube (id TEXT PRIMARY KEY, text TEXT NOT NULL, von TEXT NOT NULL, bis TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS werte   (name TEXT PRIMARY KEY, wert TEXT NOT NULL);   -- 'notizen', 'version', 'parqet' …
+  CREATE TABLE IF NOT EXISTS werte   (name TEXT PRIMARY KEY, wert TEXT NOT NULL);   -- 'notizen', 'version', 'parqet', 'anker' …
   CREATE TABLE IF NOT EXISTS shortcuts (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL);
 ''')
 sperre = threading.Lock()                # eine Verbindung für alle Anfragen, immer nur eine gleichzeitig
@@ -156,8 +167,11 @@ def alles():
     k = pq_konfig()                      # ohne den Refresh-Token – der bleibt auf dem Server
     parqet = {'verbunden': bool(k.get('verbunden')), 'fehler': k.get('fehler') or '', 'clientId': k.get('client') or '',
               'rueckSprung': k.get('rueckSprung') or ''}
+    a = ak_konfig()                      # ohne Zugang und Passwort – die bleiben auf dem Server
+    anker = {'verbunden': bool(a.get('verbunden')), 'fehler': a.get('fehler') or '', 'email': a.get('email') or '',
+             'land': a.get('land') or 'DE'}
     return {'version': version(), 'termine': termine, 'urlaube': urlaube, 'notizen': wert('notizen'), 'profil': profil(),
-            'shortcuts': shortcuts, 'sicherheit': sicherheit(), 'parqet': parqet}
+            'shortcuts': shortcuts, 'sicherheit': sicherheit(), 'parqet': parqet, 'anker': anker}
 
 
 # Persönliche Angaben (Einstellungen → Persönliche Angaben / Intranet-Name): Name für die Begrüßung, Name des Intranets
@@ -206,7 +220,7 @@ PIN_VERSUCHE, PIN_PAUSE = 5, 300
 pin_fehler = []                          # Zeitpunkte der letzten falschen Eingaben (PIN der Einstellungen)
 fin_pin_fehler = []                      # dasselbe für den PIN der Finanzen
 AKTIONEN = ('pruefen', 'pin-an', 'pin-aus', 'sperren', 'entsperren', 'finanzen-an', 'finanzen-aus', 'finanzen-pruefen')
-KONFIGURATION = ('shortcut+', 'shortcut-')   # Änderungen, die die Sperre verhindert (dazu Parqet und Spotify, siehe do_POST)
+KONFIGURATION = ('shortcut+', 'shortcut-')   # Änderungen, die die Sperre verhindert (dazu Parqet, Anker und Spotify, siehe do_POST)
 
 
 class PinFalsch(Exception):
@@ -490,7 +504,9 @@ def update_schleife():
 # einmal an, landet danach auf http://127.0.0.1:… (dort läuft nichts, der Browser zeigt eine Fehlerseite) und kopiert
 # diese Adresse in die Seite. Der Server tauscht den Code darin gegen einen Zugang, merkt ihn sich in der Datenbank
 # und reicht ab dann alle Befehle der Geräte an Spotify weiter – auch über http.
-SPOTIFY_RECHTE = 'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative'
+# user-library-read: die „Lieblingssongs“ (für Spotify keine Playlist, sondern die Bibliothek: GET /me/tracks)
+SPOTIFY_RECHTE = ('user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative'
+                  ' user-library-read')
 sp = {'access': None, 'ablauf': 0.0, 'states': {}, 'cache': {}}   # Zugang im Speicher, offene Anmeldungen, kurzer Zwischenspeicher
 sp_sperre = threading.Lock()
 
@@ -842,6 +858,7 @@ def pq_aufbereiten(d, portfolios):
              'kursgewinn': zahl(perf, 'unrealizedGains', 'inInterval', 'gainGross'),
              'realisiert': zahl(perf, 'realizedGains', 'inInterval', 'gainGross'),
              'dividenden': zahl(perf, 'dividends', 'inInterval', 'gainGross'),
+             'dividendenNetto': zahl(perf, 'dividends', 'inInterval', 'gainNet'),
              'gebuehren': zahl(perf, 'fees', 'inInterval', 'fees'), 'steuern': zahl(perf, 'taxes', 'inInterval', 'taxes'),
              'ttwror': zahl(perf, 'kpis', 'inInterval', 'ttwror'), 'xirr': zahl(perf, 'kpis', 'inInterval', 'xirr')}
     verlauf = []
@@ -1199,6 +1216,401 @@ def google_hinzufuegen(adresse):
     google_speichern(liste)
 
 
+# ================= Anker Solix: die Solarbank über die Anker-Cloud (nur lesen) =================
+# Anker hat keine offizielle Schnittstelle. Der Server stellt dieselben Anfragen wie die Anker-App – nachgebaut nach der
+# Bibliothek anker-solix-api (github.com/thomluther/anker-solix-api). Ändert Anker daran etwas, kann das hier ausfallen.
+# Verbunden wird einmal mit E-Mail und Passwort des Anker-Kontos (Seite Solar). Das Passwort geht wie in der App
+# verschlüsselt an Anker: Ein eigenes Schlüsselpaar (ECDH, Kurve P-256) ergibt mit dem öffentlichen Schlüssel von Anker
+# einen gemeinsamen Schlüssel, damit wird es mit AES-256-CBC verschlüsselt. In der Datenbank (Wert 'anker') liegen nur
+# dieses verschlüsselte Passwort und der eigene öffentliche Schlüssel – der private wird sofort verworfen. Damit meldet sich
+# der Server von selbst neu an, wenn Anker den Zugang ablaufen lässt; das Passwort lässt sich daraus aber nicht
+# zurückrechnen (entschlüsseln kann es nur Anker). Seit der App-Version 3.10 (Juli 2025) darf dasselbe Konto gleichzeitig
+# in der App und hier angemeldet sein.
+# Abgerufen wird für alle Geräte zusammen: die Werte von jetzt höchstens alle ANKER_SEK Sekunden, Tagesverlauf und die
+# letzten 7 Tage höchstens alle ANKER_ENERGIE_SEK Sekunden.
+ANKER_SERVER = {'eu': 'https://ankerpower-api-eu.anker.com', 'com': 'https://ankerpower-api.anker.com'}
+ANKER_EU = set('DE AT CH BE NL LU FR IT ES PT IE DK SE NO FI IS LI PL CZ SK HU SI HR RO BG EL GR CY MT EE LV LT UK GB BA ME '
+               'MD MK GE AL RS TR UA XK AM BY AZ IL'.split())   # diese Länder laufen über den Server in Europa
+ANKER_LAENDER = re.compile(r'[A-Z]{2}')
+ANKER_SCHLUESSEL = bytes.fromhex('04c5c00c4f8d1197cc7c3167c52bf7acb054d722f0ef08dcd7e0883236e0d72a38'
+                                 '68d9750cb47fa4619248f3d83f0f662671dadc6e2d31c2f41db0161651c7c076')   # öffentlicher Schlüssel von Anker
+ANKER_KOPF = {'User-Agent': 'intranet-server/1.0', 'Content-Type': 'application/json', 'Accept': 'application/json',
+              'Model-Type': 'DESKTOP', 'App-Name': 'anker_power', 'Os-Type': 'android'}
+ANKER_SEK = 50                           # so lange gelten die Werte von jetzt (für alle Geräte)
+ANKER_ENERGIE_SEK = 300                  # so lange gelten Tagesverlauf und die letzten 7 Tage
+ANKER_ANLAGEN_SEK = 600                  # so lange gilt die Liste der Anlagen im Konto
+ANKER_PAUSE_SEK = 300                    # nach einer misslungenen Anmeldung so lange nicht von selbst neu versuchen
+ANKER_MODELLE = {'A17C0': 'Solarbank E1600', 'A17C1': 'Solarbank 2 E1600 Pro', 'A17C2': 'Solarbank 2 E1600 AC',
+                 'A17C3': 'Solarbank 2 E1600 Plus', 'A17C5': 'Solarbank 3 E2700 Pro', 'AE103': 'Solarbank 4 E5000 Pro',
+                 'A17E2': 'Solarbank Max AC', 'AE111': 'Solarbank Max', 'A17X7': 'Anker Smart Meter',
+                 'SHEM3': 'Shelly 3EM', 'SHEMP3': 'Shelly Pro 3EM'}
+ANKER_MELDUNGEN = {
+    26108: 'E-Mail oder Passwort falsch.', 26156: 'E-Mail oder Passwort falsch.',
+    26052: 'Anker verlangt einen Bestätigungscode – einmal in der Anker-App ab- und wieder anmelden, dann hier nochmal verbinden.',
+    26070: 'Anker lehnt den Schlüssel der Anmeldung ab.',
+    100053: 'Zu viele Anmeldeversuche – Anker lässt erst in 24 Stunden wieder eine Anmeldung zu.',
+    21105: 'Anker ist gerade ausgelastet – gleich geht es weiter.',
+    26084: 'Anker hat den Zugang beendet.',
+    160003: 'Das Konto hat keine Berechtigung für diese Anlage.'}
+ANKER_NEU_ANMELDEN = (401, 403, 26084)   # Zugang abgelaufen → einmal neu anmelden
+ANKER_ABGELEHNT = (26108, 26156, 26052, 26070)   # Anmeldung abgelehnt (z. B. Passwort geändert) → Verbindung trennen
+ak = {'token': None, 'gtoken': None, 'ablauf': 0.0, 'angemeldet': 0.0, 'pause': (0.0, ''), 'anlagen': (0.0, None),
+      'stand': None, 'energie': {}}
+ak_abruf = threading.Lock()              # immer nur eine Anfrage an Anker; auch Verbinden und Trennen warten darauf
+
+
+class AnkerFehler(Exception):
+    def __init__(self, status, text):
+        super().__init__(text)
+        self.status = status                 # HTTP-Status oder Fehlernummer von Anker
+
+
+# --- Verschlüsselung des Passworts mit der Standardbibliothek: Python hat weder ECDH noch AES eingebaut, und ein
+#     Zusatzpaket käme mit den automatischen Updates nicht auf die Rechner (die tauschen nur src/ und server/ aus).
+#     Gebraucht wird beides nur beim Verbinden, für ein einziges, kurzes Passwort. ---
+EC_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff   # Kurve P-256 (secp256r1)
+EC_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+EC_G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296,
+        0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
+
+
+def ec_plus(a, b):
+    """Zwei Punkte der Kurve addieren (None = Punkt im Unendlichen)"""
+    if a is None or b is None:
+        return a or b
+    (x1, y1), (x2, y2) = a, b
+    if x1 == x2 and (y1 + y2) % EC_P == 0:
+        return None
+    m = (3 * x1 * x1 - 3) * pow(2 * y1, -1, EC_P) if a == b else (y2 - y1) * pow(x2 - x1, -1, EC_P)
+    x3 = (m * m - x1 - x2) % EC_P
+    return x3, (m * (x1 - x3) - y1) % EC_P
+
+
+def ec_mal(k, punkt):
+    ergebnis = None
+    while k:
+        if k & 1:
+            ergebnis = ec_plus(ergebnis, punkt)
+        punkt, k = ec_plus(punkt, punkt), k >> 1
+    return ergebnis
+
+
+def _aes_sbox():
+    sbox, p, q = [0x63] * 256, 1, 1
+    dreh = lambda v, n: ((v << n) | (v >> (8 - n))) & 0xff
+    while True:
+        p = (p ^ (p << 1) ^ (0x1b if p & 0x80 else 0)) & 0xff        # p · 3
+        q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 0xff              # q / 3
+        if q & 0x80:
+            q ^= 0x09
+        sbox[p] = q ^ dreh(q, 1) ^ dreh(q, 2) ^ dreh(q, 3) ^ dreh(q, 4) ^ 0x63
+        if p == 1:
+            return sbox
+
+
+AES_SBOX = _aes_sbox()
+aes_mal2 = lambda b: ((b << 1) ^ (0x1b if b & 0x80 else 0)) & 0xff
+
+
+def aes256_cbc(schluessel, iv, daten):
+    """AES-256-CBC mit PKCS#7-Auffüllung, nur verschlüsseln"""
+    w = [list(schluessel[i:i + 4]) for i in range(0, 32, 4)]
+    rcon = 1
+    for i in range(8, 60):                   # Rundenschlüssel
+        t = w[i - 1]
+        if i % 8 == 0:
+            t = [AES_SBOX[b] for b in t[1:] + t[:1]]
+            t[0] ^= rcon
+            rcon = aes_mal2(rcon)
+        elif i % 8 == 4:
+            t = [AES_SBOX[b] for b in t]
+        w.append([a ^ b for a, b in zip(w[i - 8], t)])
+    runden = [sum(w[4 * r:4 * r + 4], []) for r in range(15)]
+    n = 16 - len(daten) % 16
+    daten, vorher, aus = daten + bytes([n]) * n, iv, b''
+    for start in range(0, len(daten), 16):
+        s = [a ^ b ^ k for a, b, k in zip(daten[start:start + 16], vorher, runden[0])]
+        for r in range(1, 15):
+            s = [AES_SBOX[b] for b in s]
+            s = [s[(i + 4 * (i % 4)) % 16] for i in range(16)]   # Zeilen verschieben
+            if r < 14:                       # Spalten mischen
+                neu = []
+                for c in range(0, 16, 4):
+                    a0, a1, a2, a3 = s[c:c + 4]
+                    b0, b1, b2, b3 = map(aes_mal2, (a0, a1, a2, a3))
+                    neu += [b0 ^ a1 ^ b1 ^ a2 ^ a3, a0 ^ b1 ^ a2 ^ b2 ^ a3, a0 ^ a1 ^ b2 ^ a3 ^ b3, a0 ^ b0 ^ a1 ^ a2 ^ b3]
+                s = neu
+            s = [a ^ k for a, k in zip(s, runden[r])]
+        vorher = bytes(s)
+        aus += vorher
+    return aus
+
+
+def ak_passwort_verschluesseln(passwort, geheim=None):
+    """→ (eigener öffentlicher Schlüssel als Hex, verschlüsseltes Passwort als Base64) – so, wie Anker es erwartet"""
+    geheim = geheim or secrets.randbelow(EC_N - 1) + 1
+    x, y = ec_mal(geheim, EC_G)
+    anker = (int.from_bytes(ANKER_SCHLUESSEL[1:33], 'big'), int.from_bytes(ANKER_SCHLUESSEL[33:], 'big'))
+    gemeinsam = ec_mal(geheim, anker)[0].to_bytes(32, 'big')
+    eigen = (b'\x04' + x.to_bytes(32, 'big') + y.to_bytes(32, 'big')).hex()
+    return eigen, base64.b64encode(aes256_cbc(gemeinsam, gemeinsam[:16], passwort.encode())).decode()
+
+
+# --- Verbindung ---
+def ak_konfig():
+    """{ email, land, schluessel, passwort, token, gtoken, ablauf, verbunden, fehler } – nur mit gehaltener sperre aufrufen"""
+    try:
+        k = json.loads(wert('anker', '{}'))
+    except ValueError:
+        k = {}
+    return k if isinstance(k, dict) else {}
+
+
+def ak_speichern(k, melden=True):
+    with sperre:
+        setze('anker', json.dumps(k))
+        if melden:                           # alle Geräte holen den neuen Stand (verbunden ja/nein)
+            setze('version', version() + 1)
+
+
+def ak_vergessen():
+    ak.update(token=None, gtoken=None, ablauf=0.0, angemeldet=0.0, pause=(0.0, ''), anlagen=(0.0, None), stand=None)
+    ak['energie'].clear()
+
+
+def ak_getrennt(k, fehler=''):
+    """Verbindung beenden; Zugang und verschlüsseltes Passwort werden gelöscht, E-Mail und Land bleiben stehen."""
+    ak_vergessen()
+    ak_speichern({'email': k.get('email', ''), 'land': k.get('land', 'DE'), 'verbunden': False, 'fehler': fehler})
+
+
+def ak_zeitzone():
+    """→ ('GMT+01:00', Versatz in Millisekunden) für die Zeitzone ZEITZONE"""
+    minuten = int(datetime.datetime.now(HEIMAT).utcoffset().total_seconds() // 60)
+    return f'GMT{"+" if minuten >= 0 else "-"}{abs(minuten) // 60:02d}:{abs(minuten) % 60:02d}', minuten * 60_000
+
+
+def ak_post(k, pfad, body, mit_zugang=True):
+    land = k.get('land') or 'DE'
+    kopf = {**ANKER_KOPF, 'Country': land, 'Timezone': ak_zeitzone()[0]}
+    if mit_zugang:
+        kopf.update({'X-Auth-Token': ak['token'] or '', 'Gtoken': ak['gtoken'] or ''})
+    basis = ANKER_API or ANKER_SERVER['eu' if land in ANKER_EU else 'com']
+    anfrage = urllib.request.Request(f'{basis}/{pfad}', json.dumps(body).encode(), kopf)
+    try:
+        with urllib.request.urlopen(anfrage, timeout=30) as r:
+            d = json.load(r)
+    except urllib.error.HTTPError as e:
+        d = pq_antwort_lesen(e)
+        text = ('Anker hat den Zugang abgelehnt.' if e.code in (401, 403) else
+                'Zu viele Anfragen an Anker – gleich geht es weiter.' if e.code == 429 else
+                f'Anker antwortet {e.code}' + (f': {d["msg"]}' if isinstance(d.get('msg'), str) and d['msg'] else ''))
+        raise AnkerFehler(e.code, text)
+    if not isinstance(d, dict):
+        raise AnkerFehler(502, 'Unerwartete Antwort von Anker')
+    try:
+        code = int(d.get('code') or 0)
+    except (TypeError, ValueError):
+        code = 0
+    if code:
+        raise AnkerFehler(code, ANKER_MELDUNGEN.get(code) or f'Anker meldet Fehler {code}: {d.get("msg") or "ohne Text"}')
+    return d.get('data') if isinstance(d.get('data'), dict) else {}
+
+
+def ak_anmelden(k):
+    """Neuen Zugang holen (mit dem verschlüsselten Passwort aus k). Nur mit gehaltenem ak_abruf aufrufen."""
+    d = ak_post(k, 'passport/login', {
+        'ab': k['land'], 'client_secret_info': {'public_key': k['schluessel']}, 'enc': 0, 'email': k['email'],
+        'password': k['passwort'], 'time_zone': ak_zeitzone()[1], 'transaction': str(int(time.time() * 1000))},
+        mit_zugang=False)
+    if not d.get('auth_token') or not d.get('user_id'):
+        raise AnkerFehler(502, 'Anker hat keinen Zugang geschickt')
+    try:
+        ablauf = float(d.get('token_expires_at') or 0)
+    except (TypeError, ValueError):
+        ablauf = 0.0
+    ak.update(token=str(d['auth_token']), gtoken=hashlib.md5(str(d['user_id']).encode()).hexdigest(),
+              ablauf=ablauf if ablauf > time.time() else time.time() + 86400, angemeldet=time.time())
+    return {**k, 'token': ak['token'], 'gtoken': ak['gtoken'], 'ablauf': ak['ablauf']}
+
+
+def ak_neu_anmelden(k):
+    """Zugang abgelaufen: von selbst neu anmelden – nach einem Fehlschlag erst wieder nach ANKER_PAUSE_SEK."""
+    zeit, fehler = ak['pause']
+    if time.time() - zeit < ANKER_PAUSE_SEK:
+        raise AnkerFehler(503, fehler)
+    try:
+        neu = ak_anmelden(k)
+    except AnkerFehler as e:
+        if e.status in ANKER_ABGELEHNT:
+            text = f'Anker hat die Anmeldung abgelehnt ({e}) Wurde das Passwort geändert? Bitte neu verbinden.'
+            ak_getrennt(k, text)
+            raise AnkerFehler(401, text)
+        ak['pause'] = (time.time(), str(e))
+        raise
+    except OSError as e:
+        ak['pause'] = (time.time(), f'Anker nicht erreichbar ({e})')
+        raise
+    ak_speichern(neu, melden=False)      # Zugang merken, damit nach einem Neustart keine neue Anmeldung nötig ist
+
+
+def ak_api(pfad, body):
+    """Anfrage mit Zugang. Ist er abgelaufen, wird einmal neu angemeldet. Nur mit gehaltenem ak_abruf aufrufen."""
+    with sperre:
+        k = ak_konfig()
+    if not k.get('verbunden') or not k.get('passwort'):
+        raise AnkerFehler(401, 'Nicht mit Anker verbunden')
+    if not ak['token'] and k.get('token'):  # nach einem Neustart: gespeicherten Zugang nehmen
+        ak.update(token=k['token'], gtoken=k.get('gtoken'), ablauf=float(k.get('ablauf') or 0))
+    for versuch in (1, 2):
+        if not ak['token'] or time.time() > ak['ablauf'] - 3600:   # eine Stunde vor Ablauf erneuern
+            ak_neu_anmelden(k)
+        try:
+            return ak_post(k, pfad, body)
+        except AnkerFehler as e:
+            # Zugang abgelehnt → neu anmelden, aber nicht, wenn gerade erst angemeldet wurde (sonst ginge das endlos)
+            if e.status in ANKER_NEU_ANMELDEN and versuch == 1 and time.time() - ak['angemeldet'] > ANKER_PAUSE_SEK:
+                ak['token'] = None
+                continue
+            raise
+
+
+def ak_verbinden(email, passwort, land):
+    email, land = email.strip(), (land.strip().upper() or 'DE')
+    if not re.fullmatch(r'[^@\s]{1,100}@[^@\s]{1,150}\.[^@\s]{2,30}', email):
+        raise Ungueltig('Bitte die E-Mail-Adresse des Anker-Kontos eintragen')
+    if not passwort or len(passwort) > 200:
+        raise Ungueltig('Bitte das Passwort des Anker-Kontos eintragen')
+    if not ANKER_LAENDER.fullmatch(land):
+        raise Ungueltig('Bitte das Land des Anker-Kontos wählen')
+    schluessel, verschluesselt = ak_passwort_verschluesseln(passwort)
+    with ak_abruf:
+        ak_vergessen()
+        k = ak_anmelden({'email': email, 'land': land, 'schluessel': schluessel, 'passwort': verschluesselt})
+        ak_speichern({**k, 'verbunden': True, 'fehler': ''})
+
+
+# --- Werte aufbereiten ---
+def ak_zahl(w):
+    """Zahl aus einer Angabe von Anker ("534", "0.15", "200W", 12) – sonst None"""
+    if isinstance(w, bool):
+        return None
+    if isinstance(w, (int, float)):
+        return float(w)
+    m = re.fullmatch(r'\s*(-?\d+(?:\.\d+)?)\s*[a-zA-Z%€]*\s*', str(w or ''))
+    return float(m.group(1)) if m else None
+
+
+def ak_zeitpunkt(text):
+    """'2025-07-18 13:22:23' (Ortszeit der Anlage) → Sekunden seit 1970; Platzhalter wie 1970-01-01 → None"""
+    try:
+        t = datetime.datetime.strptime(str(text), '%Y-%m-%d %H:%M:%S').replace(tzinfo=HEIMAT)
+    except ValueError:
+        return None
+    return t.timestamp() if t.year >= 2020 else None
+
+
+def ak_szene(s):
+    """Antwort von get_scen_info (Startbildschirm der App) auf das kürzen, was die Seite braucht. Leistungen in Watt.
+    Akku: + = lädt, − = entlädt. Neuere Solarbanks melden das selbst (bat_charge_power / bat_discharge_power), ältere
+    nicht – dann ist es das, was hineingeht (Solar, Laden aus dem Netz), minus das, was herauskommt."""
+    sb, netz = s.get('solarbank_info') or {}, s.get('grid_info') or {}
+    liste = [g for g in sb.get('solarbank_list') or [] if isinstance(g, dict)]
+    netz_laden = ak_zahl(sb.get('grid_to_battery_power')) or 0
+    geraete = []
+    for g in liste:
+        pv = ak_zahl((g.get('pv_power') or {}).get('total') if isinstance(g.get('pv_power'), dict) else None)
+        pv = pv if pv is not None else ak_zahl(g.get('photovoltaic_power'))
+        aus = ak_zahl(g.get('output_power'))
+        laden, entladen = ak_zahl(g.get('bat_charge_power')) or 0, ak_zahl(g.get('bat_discharge_power')) or 0
+        akku = laden if laden > 0 else -entladen if entladen > 0 else \
+            (pv or 0) + (netz_laden if len(liste) == 1 else 0) - (aus or 0)
+        pn = str(g.get('device_pn') or '')
+        geraete.append({'name': g.get('device_name') or ANKER_MODELLE.get(pn, 'Solarbank'), 'modell': ANKER_MODELLE.get(pn, pn),
+                        'ladestand': ak_zahl(g.get('battery_power')), 'solar': pv, 'ausgang': aus, 'akku': akku,
+                        'online': str(g.get('status')) != '0', 'fehler': ak_zahl(g.get('err_code')) or 0})
+    stande = [g['ladestand'] for g in geraete if g['ladestand'] is not None]
+    gesamt = ak_zahl(sb.get('total_battery_power'))
+    mit_zaehler = bool(netz.get('grid_list'))     # Smart Meter / Shelly: dann gibt es Hausverbrauch und Netz
+    plugs = (s.get('smart_plug_info') or {}).get('smartplug_list') if isinstance(s.get('smart_plug_info'), dict) else None
+    statistik = {}
+    for e in s.get('statistics') or []:
+        if isinstance(e, dict) and str(e.get('type')) in ('1', '2', '3'):
+            statistik[{'1': 'erzeugt', '2': 'co2', '3': 'gespart'}[str(e['type'])]] = \
+                {'wert': ak_zahl(e.get('total')), 'einheit': str(e.get('unit') or '')}
+    return {
+        'solar': ak_zahl(sb.get('total_photovoltaic_power')),
+        'eingaenge': [w for i in range(1, 5) if (w := ak_zahl(sb.get(f'solar_power_{i}'))) is not None],
+        'ausgang': ak_zahl(sb.get('total_output_power')),
+        'akku': sum(g['akku'] for g in geraete) if geraete else None,
+        'ladestand': sum(stande) / len(stande) if stande else (gesamt * 100 if gesamt is not None else None),
+        'netzLaden': netz_laden,
+        'haus': ak_zahl(s.get('home_load_power')) if mit_zaehler or plugs else None,
+        'netzBezug': ak_zahl(netz.get('grid_to_home_power')) if mit_zaehler else None,
+        'einspeisung': ak_zahl(netz.get('photovoltaic_to_grid_power')) if mit_zaehler else None,
+        'zaehler': [ANKER_MODELLE.get(str(z.get('device_pn')), z.get('device_name') or 'Zähler')
+                    for z in netz.get('grid_list') or [] if isinstance(z, dict)],
+        'aktualisiert': ak_zeitpunkt(sb.get('updated_time')),
+        'geraete': geraete, 'statistik': statistik}
+
+
+def ak_energie(id_, heute):
+    """Solarertrag: heute im Verlauf (Watt, alle paar Minuten) und je Tag der letzten 7 Tage (kWh)"""
+    def abfrage(art, von):
+        return ak_api('power_service/v1/site/energy_analysis', {
+            'site_id': id_, 'device_sn': '', 'type': art, 'device_type': 'solar_production',
+            'start_time': von.isoformat(), 'end_time': heute.isoformat()})
+    tag, woche = abfrage('day', heute), abfrage('week', heute - datetime.timedelta(days=6))
+    jetzt = datetime.datetime.now(HEIMAT).strftime('%H:%M')
+    verlauf = [[p['time'], w] for p in tag.get('power') or [] if isinstance(p, dict)
+               and re.fullmatch(r'\d\d:\d\d', str(p.get('time'))) and p['time'] <= jetzt and (w := ak_zahl(p.get('value'))) is not None]
+    tage = [[p['time'], w] for p in woche.get('power') or [] if isinstance(p, dict)
+            and DATUM.fullmatch(str(p.get('time'))) and (w := ak_zahl(p.get('value'))) is not None]
+    # erzeugt heute: die Tagessumme der Woche ist oft aktueller als die der Tagesabfrage – der größere Wert gilt
+    werte = [w for w in (ak_zahl(tag.get('solar_total')), dict(tage).get(heute.isoformat())) if w is not None]
+    return {'datum': heute.isoformat(), 'erzeugt': max(werte) if werte else None, 'verlauf': verlauf, 'tage': tage}
+
+
+def ak_energie_holen(id_):
+    """→ (Energie-Daten oder None, Fehlertext). Ein Fehler hier lässt die Werte von jetzt stehen."""
+    heute = datetime.datetime.now(HEIMAT).date()
+    zeit, alt, fehler = ak['energie'].get(id_, (0.0, None, ''))
+    if time.time() - zeit < ANKER_ENERGIE_SEK and (alt is None or alt['datum'] == heute.isoformat()):
+        return alt, fehler
+    try:
+        neu, fehler = ak_energie(id_, heute), ''
+    except AnkerFehler as e:
+        if e.status == 401:
+            raise
+        neu, fehler = alt, str(e)
+    except OSError as e:
+        neu, fehler = alt, f'Anker nicht erreichbar ({e})'
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        neu, fehler = alt, f'Unerwartete Antwort von Anker ({e})'
+    ak['energie'][id_] = (time.time(), neu, fehler)
+    return neu, fehler
+
+
+def ak_stand():
+    with ak_abruf:
+        if ak['stand'] and time.time() - ak['stand'][0] < ANKER_SEK:
+            return ak['stand'][1]
+        zeit, anlagen = ak['anlagen']
+        if anlagen is None or time.time() - zeit >= ANKER_ANLAGEN_SEK:
+            d = ak_api('power_service/v1/site/get_site_list', {})
+            anlagen = [{'id': str(a['site_id']), 'name': str(a.get('site_name') or 'Solaranlage')}
+                       for a in d.get('site_list') or [] if isinstance(a, dict) and a.get('site_id')][:10]
+            ak['anlagen'] = (time.time(), anlagen)
+        liste = []
+        for a in anlagen:
+            eintrag = {**a, **ak_szene(ak_api('power_service/v1/site/get_scen_info', {'site_id': a['id']}))}
+            eintrag['energie'], eintrag['energieFehler'] = ak_energie_holen(a['id'])
+            liste.append(eintrag)
+        neu = {'stand': time.time(), 'anlagen': liste}
+        ak['stand'] = (time.time(), neu)
+        return neu
+
+
 # ================= Webserver =================
 class Anfrage(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -1239,6 +1651,8 @@ class Anfrage(SimpleHTTPRequestHandler):
             return self.parqet_depot()
         if pfad == '/parqet/callback':
             return self.parqet_rueckruf()
+        if pfad == '/api/anker/stand':
+            return self.anker_stand()
         if pfad == '/api/google':
             abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             try:
@@ -1289,6 +1703,41 @@ class Anfrage(SimpleHTTPRequestHandler):
             return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Parqet nicht erreichbar ({e})'})
         except (ValueError, KeyError, TypeError, AttributeError) as e:   # unerwartete Antwort
             return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Unerwartete Antwort von Parqet ({e})'})
+
+    def anker_stand(self):
+        try:
+            return self.antwort(HTTPStatus.OK, ak_stand())
+        except AnkerFehler as e:
+            status = e.status if e.status in (401, 403, 429, 503) else HTTPStatus.BAD_GATEWAY
+            return self.antwort(status, {'fehler': str(e)})
+        except OSError as e:                     # Anker nicht erreichbar
+            return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Anker nicht erreichbar ({e})'})
+        except (ValueError, KeyError, TypeError, AttributeError) as e:   # unerwartete Antwort
+            return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Unerwartete Antwort von Anker ({e})'})
+
+    def anker_post(self):
+        try:
+            anfrage = json.loads(self.inhalt_lesen() or b'{}')
+            if not isinstance(anfrage, dict):
+                raise Ungueltig('Objekt erwartet')
+            if self.path == '/api/anker/verbinden':
+                ak_verbinden(str(anfrage.get('email', '')), str(anfrage.get('passwort', '')), str(anfrage.get('land', '')))
+                self.log_message('Anker: verbunden')
+            elif self.path == '/api/anker/trennen':
+                with ak_abruf:
+                    with sperre:
+                        k = ak_konfig()
+                    ak_getrennt(k)
+                self.log_message('Anker: getrennt')
+            else:
+                return self.antwort(HTTPStatus.NOT_FOUND, {'fehler': 'unbekannt'})
+        except AnkerFehler as e:
+            return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': str(e)})
+        except (Ungueltig, ValueError) as e:
+            return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': str(e)})
+        except OSError as e:
+            return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Anker nicht erreichbar ({e})'})
+        return self.antwort(HTTPStatus.OK, {'ok': True})
 
     def parqet_rueckruf(self):
         """Hierher leitet Parqet nach der Anmeldung weiter (wenn diese Adresse als Redirect-URL eingetragen ist)."""
@@ -1387,13 +1836,16 @@ class Anfrage(SimpleHTTPRequestHandler):
                 self.log_message('Sicherheit: %s', anfrage['aktion'])
             with sperre:
                 return self.antwort(HTTPStatus.OK, sicherheit())
-        if self.path in ('/api/spotify/abmelden', '/api/spotify/code', '/api/parqet/verbinden', '/api/parqet/code', '/api/parqet/trennen'):
+        if self.path in ('/api/spotify/abmelden', '/api/spotify/code', '/api/parqet/verbinden', '/api/parqet/code', '/api/parqet/trennen',
+                         '/api/anker/verbinden', '/api/anker/trennen'):
             with sperre:
                 zu = gesperrt()
             if zu:
                 return self.antwort(HTTPStatus.FORBIDDEN, {'fehler': 'Konfiguration ist gesperrt (Einstellungen → Sicherheit)'})
         if self.path.startswith('/api/parqet/'):
             return self.parqet_post()
+        if self.path.startswith('/api/anker/'):
+            return self.anker_post()
         if self.path == '/api/spotify/abmelden':
             sp_abmelden()
             return self.antwort(HTTPStatus.OK, sp_status())
@@ -1477,7 +1929,7 @@ class Anfrage(SimpleHTTPRequestHandler):
 
     def log_request(self, code='-', size='-'):
         # Das regelmäßige Abfragen der Geräte nicht ins Protokoll schreiben, nur Fehler und Änderungen
-        if self.path.startswith(('/api/daten', '/api/version', '/api/spotify/web/me/player', '/api/spotify/status', '/api/parqet/depot', '/api/google?')) and str(code) in ('200', '204', '304'):
+        if self.path.startswith(('/api/daten', '/api/version', '/api/spotify/web/me/player', '/api/spotify/status', '/api/parqet/depot', '/api/anker/stand', '/api/google?')) and str(code) in ('200', '204', '304'):
             return
         if not self.path.startswith('/api/') and str(code)[0] in '23':
             return

@@ -1,4 +1,4 @@
-/* Liniendiagramm mit Fläche für die Seite Finanzen (Kursverlauf bzw. Wert des Depots). Reines SVG, passt sich der
+/* Liniendiagramm mit Fläche für die Seiten Finanzen (Wert des Depots) und Solar (Solarleistung heute). Reines SVG, passt sich der
    Größe seines Kastens an. Mit Maus oder Finger darüberfahren zeigt Zeitpunkt und Wert.
    Die Punkte stehen gleichmäßig nebeneinander (nicht nach Uhrzeit) – Nächte und Wochenenden ohne Handel lassen so keine Lücken. */
 import { zoom } from './hilfen.js';
@@ -23,8 +23,9 @@ function teilung(min, max, anzahl = 5) {
   return { werte, stellen };
 }
 
-/* box: leeres Element. Rückgabe: { setze({ punkte: [[sek, wert]], wertText, zeitText, achse }) , meldung(text) }
-   achse(sek) → [Schlüssel, Beschriftung]: Wo sich der Schlüssel ändert (neuer Tag, Monat …), steht eine Beschriftung. */
+/* box: leeres Element. Rückgabe: { setze({ punkte: [[sek, wert]], wertText, zeitText, achse, abNull }) , meldung(text) }
+   achse(sek) → [Schlüssel, Beschriftung]: Wo sich der Schlüssel ändert (neuer Tag, Monat …), steht eine Beschriftung.
+   abNull: die y-Achse beginnt bei 0 (z. B. Leistung in Watt), solange kein Wert darunter liegt. */
 export function diagramm(box) {
   const id = 'chartFlaeche' + ++nr;
   const svg = svgEl('svg', { class: 'chart-svg', role: 'img' });
@@ -42,7 +43,7 @@ export function diagramm(box) {
     const werte = d.punkte.map(p => p[1]);
     let min = Math.min(...werte), max = Math.max(...werte);
     const luft = (max - min) * 0.08 || Math.abs(max) * 0.01 || 1;
-    min -= luft; max += luft;
+    min = d.abNull && min >= 0 ? 0 : min - luft; max += luft;
     const t = teilung(min, max, H < 220 ? 3 : H < 420 ? 5 : 7);
     const yText = w => w.toLocaleString('de-DE', { minimumFractionDigits: t.stellen, maximumFractionDigits: t.stellen });
     const links = Math.max(...t.werte.map(w => yText(w).length)) * 7.2 + 14;

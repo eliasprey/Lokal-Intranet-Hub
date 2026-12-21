@@ -136,9 +136,9 @@ input[type=range] { accent-color: var(--accent); padding: 0; border: none; backg
   background: none; border-color: transparent; color: var(--muted); }
 .suche .leeren svg { width: 16px; height: 16px; }
 
-/* Seiten nebeneinander (Finanzen | Kalender | Dashboard | Shortcuts | Smarthome); seiten.js setzt --seiten und schiebt die Leiste */
+/* Seiten nebeneinander (Finanzen | Kalender | Dashboard | Shortcuts | Solar | Smarthome); seiten.js setzt --seiten und schiebt die Leiste */
 .ansicht { flex: 1; min-height: 0; overflow: hidden; overflow: clip; }   /* clip: auch der Browser darf nicht seitlich scrollen (z. B. beim Fokus auf ein Feld) */
-.seiten { --seiten: 5; display: flex; width: calc(var(--seiten) * 100%); height: 100%; transition: transform .45s cubic-bezier(.22, .61, .36, 1); }
+.seiten { --seiten: 6; display: flex; width: calc(var(--seiten) * 100%); height: 100%; transition: transform .45s cubic-bezier(.22, .61, .36, 1); }
 .seite { flex: none; width: calc(100% / var(--seiten)); height: 100%; overflow-x: hidden; overflow-y: auto; padding: 0 2px 2px;
   touch-action: pan-y; }               /* waagerechtes Wischen = Seite wechseln (seiten.js) */
 
@@ -189,14 +189,19 @@ input[type=range] { accent-color: var(--accent); padding: 0; border: none; backg
 .zuhause-kopf { position: absolute; z-index: 4; top: 20px; left: 22px; right: 22px; display: flex; justify-content: space-between;
   align-items: flex-start; gap: 10px; pointer-events: none; }
 #zuhauseOrt { margin-top: 2px; font: 500 17px var(--schrift-titel); color: #e3ebe2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.zuhause-chips { position: absolute; z-index: 4; left: 19px; bottom: 20px; right: 19px; display: flex; flex-wrap: wrap; gap: 8px; }
-.zuhause-chips .chip { font-variant-numeric: tabular-nums; }
+/* Unten links Jahres- und Tageszeit, unten rechts Sonnenauf- und -untergang */
+.zuhause-chips, .zuhause-sonne { position: absolute; z-index: 4; bottom: 20px; display: flex; gap: 8px; }
+.zuhause-chips { left: 19px; }
+.zuhause-sonne { right: 19px; }
+.zuhause-sonne .chip { font-variant-numeric: tabular-nums; }
 /* Sonnenauf- und -untergang wie früher: je ein Chip, Symbol sonnengelb */
 .sonne-chip { font-weight: 600; }
 .sonne-chip svg { flex: none; width: 15px; height: 15px; color: #fbbf24; }
 @container (max-width: 560px) {
   .haus-flaeche { left: 0; width: 95%; top: 20%; bottom: 48px; }
-  .zuhause-chips { left: 12px; right: 12px; bottom: 14px; gap: 6px; }
+  .zuhause-chips, .zuhause-sonne { bottom: 14px; gap: 6px; }
+  .zuhause-chips { left: 12px; }
+  .zuhause-sonne { right: 12px; }
   #zuhauseOrt { font-size: 15px; }
   .uhr-zeit { font-size: 25px; }
 }
@@ -395,6 +400,63 @@ button.sp-zeile:active { background: #2c3630; }
 .sc-knoepfe { flex: none; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .sc-knoepfe button { padding: 10px 18px; }
 
+/* ================= Solar (solar.js) ================= */
+/* Wie Finanzen: links die Werte von jetzt und die Solarleistung heute, rechts die letzten 7 Tage, Summen und Geräte */
+.sol { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr); gap: 16px; }
+.sol-links { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
+.sol-jetzt .karte-kopf small { margin-left: auto; }
+.sol-jetzt .zeitraeume { margin-left: 8px; }
+.sol-werte { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.sol-wert { min-width: 0; padding: 14px 16px; border-radius: 14px; background: var(--karte-hell); }
+.sol-wert small { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.sol-wert b { display: block; font: 650 30px/1.25 var(--schrift-titel); letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sol-wert span { display: block; min-height: 1.45em; margin-top: 2px; font-size: 13px; color: var(--muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.sol-wert span.plus { color: var(--plus); }
+.sol-wert span.warnung { color: var(--termin); }
+#solSolar b { color: var(--accent); }
+/* Ladestand des Akkus als Balken; unter 15 % rot */
+.sol-balken { height: 6px; margin-top: 10px; border-radius: 3px; background: #2f3a33; overflow: hidden; }
+.sol-balken i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .6s; }
+.sol-balken i.knapp { background: var(--minus); }
+
+.sol-rechts { min-height: 0; display: flex; flex-direction: column; }
+.sol-rechts > .karte-kopf { flex: none; }
+.sol-rechts .karte-kopf small { margin-left: auto; font-weight: 500; }
+.sol-rechts .karte-kopf button { min-height: 0; font-size: 12px; padding: 4px 11px; }
+.sol-inhalt { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.sol-zwischen { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--fade); }
+/* Ertrag je Tag als Säulen, heute limettengrün */
+.sol-tage { flex: 1 0 190px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }   /* füllt den freien Platz */
+.sol-tage > .empty { grid-column: 1 / -1; }
+.sol-tag { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.sol-tag span { font-size: 12px; color: var(--muted); }
+.sol-saeule { flex: 1; width: 100%; max-width: 38px; display: flex; align-items: flex-end; padding-top: 22px; }   /* oben Platz für den Wert */
+.sol-saeule i { position: relative; display: block; width: 100%; border-radius: 6px 6px 3px 3px; background: rgba(217, 255, 104, .38); }
+.sol-saeule small { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 5px;
+  font-size: 12px; font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sol-tag.heute small, .sol-tag.heute span { color: var(--text); font-weight: 600; }
+.sol-tag.heute .sol-saeule i { background: var(--accent); }
+.sol-gesamt { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.sol-summe { min-width: 0; padding: 10px 12px; border-radius: 14px; background: var(--karte-hell); }
+.sol-summe small { display: block; font-size: 12px; color: var(--muted); }
+.sol-summe b { display: block; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Geräte: Name | Akku | Solar und Ausgang */
+.sol-geraete { flex: none; display: flex; flex-direction: column; gap: 8px; container-type: inline-size; }
+.sol-geraet { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px;
+  padding: 10px 12px; border-radius: 14px; background: var(--karte-hell); }
+.sol-geraet b, .sol-geraet small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sol-geraet b { font-size: 15px; font-weight: 600; }
+.sol-geraet small { margin-top: 1px; font-size: 12px; color: var(--muted); }
+.sol-geraet small.warnung { color: var(--termin); }
+.sol-g-akku, .sol-g-leistung { text-align: right; font-variant-numeric: tabular-nums; }
+@container (max-width: 380px) {
+  .sol-geraet { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .sol-g-leistung { display: none; }
+}
+.ak-klein { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.pq-schritte select { width: 100%; padding: 10px 12px; font-size: 14px; }
+
 /* ================= Smarthome ================= */
 .smarthome { display: flex; }
 .smarthome-karte { flex: 1; min-width: 0; padding: 22px; }
@@ -477,6 +539,18 @@ button.sp-zeile:active { background: #2c3630; }
 .ds-zahlen b { font: 650 28px/1.25 var(--schrift-titel); letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #depotGewinnProz.leer { color: var(--muted); font-weight: 400; font-size: 13px; }
 #depotGewinnProz { display: block; margin-top: 2px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Dividenden, IZF und TTWROR im gewählten Zeitraum: kleiner, rechts neben den beiden großen Zahlen; schmal darunter */
+.depot-summe { container: depot-summe / inline-size; }
+.ds-zahlen:has(.ds-klein) { grid-template-columns: repeat(2, minmax(0, 1.3fr)) repeat(3, minmax(0, 1fr)); align-items: start; }
+.ds-klein { padding-left: 14px; border-left: 1px solid var(--linie); }
+.ds-zahlen .ds-klein b { font-size: 21px; }
+.ds-klein .ds-zeitraum { white-space: nowrap; }
+.ds-unter { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+@container depot-summe (max-width: 900px) {
+  .ds-zahlen:has(.ds-klein) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .ds-zahlen > :not(.ds-klein) { grid-column: span 3; }
+  .ds-zahlen > .ds-klein { grid-column: span 2; padding: 12px 0 0; border-left: none; border-top: 1px solid var(--linie); }
+}
 
 /* Diagramm (diagramm.js) */
 .chart-karte { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -629,11 +703,11 @@ form.es-reiter { padding-top: 16px; border-top: 1px solid var(--linie); }
 .formular-knoepfe .loeschen[hidden] { display: none; }
 
 /* Einstellungen → Sicherheit → Konfiguration gesperrt (sicherheit.js): alles zum Einrichten ausblenden */
-.konfig-gesperrt :is(#pqTrennen, #scNeu, #scBearbeiten, #spAbmelden, #spSchritte) { display: none !important; }
+.konfig-gesperrt :is(#pqTrennen, #akTrennen, #scNeu, #scBearbeiten, #spAbmelden, #spSchritte) { display: none !important; }
 
 /* Einstellungen → Sicherheit → Finanzen sichern (sicherheit.js): Beträge verschwommen, bis mit dem PIN entsperrt */
-#depotWert, #depotGewinn, .pos-wert, .pos-kurs small, #chart, #chartAenderung { transition: filter .25s; }
-.finanzen-verdeckt :is(#depotWert, #depotGewinn, .pos-wert, .pos-kurs small, #chart, #chartAenderung) {
+#depotWert, #depotGewinn, #depotDividenden, #depotDividendenNetto, .pos-wert, .pos-kurs small, #chart, #chartAenderung { transition: filter .25s; }
+.finanzen-verdeckt :is(#depotWert, #depotGewinn, #depotDividenden, #depotDividendenNetto, .pos-wert, .pos-kurs small, #chart, #chartAenderung) {
   filter: blur(9px); user-select: none; -webkit-user-select: none; pointer-events: none; }
 .finanzen-verdeckt #depotZahlen { cursor: pointer; }
 .depot-summe .karte-kopf small { margin-left: auto; }
@@ -684,10 +758,11 @@ form.es-reiter { padding-top: 16px; border-top: 1px solid var(--linie); }
   .dash-unten { grid-template-columns: minmax(0, 1fr); }   /* Wetter, Nächste 7 Tage und Notiz untereinander, je über die ganze Breite */
   .dash-unten > .karte { min-height: 240px; }
   .netz, .smarthome { align-items: flex-start; }    /* Karte so hoch wie ihr Inhalt, die Seite scrollt */
-  .fin { display: flex; flex-direction: column; }
-  .fin > *, .fin-links > * { flex: none; }
+  .fin, .sol { display: flex; flex-direction: column; }
+  .fin > *, .fin-links > *, .sol > *, .sol-links > * { flex: none; }
   .chart-karte .chart { flex: none; height: 300px; }
-  .depot-liste, .pq-einrichten { flex: none; overflow: visible; }
+  .depot-liste, .pq-einrichten, .sol-inhalt { flex: none; overflow: visible; }
+  .sol-tage { flex: none; height: 200px; }
   .geraete-liste { flex: none; overflow: visible; }
   .kal.mit-tag { flex-direction: column; }          /* Tagesansicht unter dem Monat */
   #tagPanel { min-height: 280px; }
@@ -704,7 +779,7 @@ form.es-reiter { padding-top: 16px; border-top: 1px solid var(--linie); }
   .menue button { flex: 1; width: auto; height: auto; min-width: 0; display: flex; flex-direction: column; align-items: center;
     gap: 3px; padding: 6px 2px; border-radius: 14px; font-size: 11px; }
   .menue svg { width: 22px; height: 22px; }
-  .menue span { display: block; }
+  .menue span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }   /* sechs Einträge: lange Namen kürzen */
   .haupt { padding: 18px 12px 80px; gap: 18px; }
   .kopf { gap: 10px; }
   .kopf-rechts { gap: 6px; }
@@ -722,6 +797,9 @@ form.es-reiter { padding-top: 16px; border-top: 1px solid var(--linie); }
   .dash { gap: 12px; }
   #calPanel { padding: 14px; }
   .ds-zahlen b { font-size: 22px; }
+  .sol-werte { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .sol-wert { padding: 10px 12px; }
+  .sol-wert b { font-size: 22px; }
   .chart-karte .chart { height: 240px; }
   .zeitraeume { width: 100%; justify-content: space-between; gap: 0; }
   .zeitraeume button { padding: 4px 6px; font-size: 12px; }

@@ -3,14 +3,14 @@
 Startseite für das Wandtablet und den PC. Die Seite läuft im Browser; ein kleiner Python-Server
 (`server/server.py`, nur Standardbibliothek) liefert sie aus und speichert Termine, Urlaube, Notizen und Shortcuts
 in einer SQLite-Datenbank – so sind auf jedem Gerät dieselben Daten. Aus dem Internet kommen nur das Wetter
-(Deutscher Wetterdienst über Bright Sky) und – wenn eingerichtet – das Depot aus Parqet, Spotify und die
-Termine aus Google Kalender. Die Schrift ist die des Geräts (Systemschrift), es wird keine nachgeladen.
+(Deutscher Wetterdienst über Bright Sky) und – wenn eingerichtet – das Depot aus Parqet, die Werte der Anker
+Solarbank, Spotify und die Termine aus Google Kalender. Die Schrift ist die des Geräts (Systemschrift), es wird keine nachgeladen.
 
 ## Ordner
 
 ```
 Lokal-Intranet-Hub/
-├─ server/server.py        Webserver + Datenbank (SQLite) für Termine, Urlaube, Notizen; holt das Depot aus Parqet
+├─ server/server.py        Webserver + Datenbank (SQLite) für Termine, Urlaube, Notizen; holt das Depot aus Parqet und die Solarbank aus der Anker-Cloud
 ├─ src/                    ← nur dieser Ordner wird im Browser ausgeliefert
 │  ├─ index.html           Aufbau der Seite (nur HTML)
 │  ├─ config.js            Einstellungen, die der Docker-Container beim Start einträgt (sonst leer)
@@ -18,7 +18,7 @@ Lokal-Intranet-Hub/
 │  ├─ js/                  Logik, ein Modul pro Aufgabe
 │  │  ├─ main.js           Start: schaltet alle Teile ein
 │  │  ├─ aktualisierung.js Seite neu laden, wenn der Server eine neue Version hat
-│  │  ├─ seiten.js         Blättern zwischen Finanzen, Kalender, Dashboard, Shortcuts und Smarthome
+│  │  ├─ seiten.js         Blättern zwischen Finanzen, Kalender, Dashboard, Shortcuts, Solar und Smarthome
 │  │  ├─ sonne.js          Sonnenauf- und -untergang
 │  │  ├─ einstellungen.js  alle Einstellungen an einem Ort
 │  │  ├─ hilfen.js         kleine Hilfsfunktionen (Datum, Kalenderwoche …)
@@ -32,7 +32,8 @@ Lokal-Intranet-Hub/
 │  │  ├─ notizen.js        Karte „Notiz“ im Dashboard
 │  │  ├─ spotify.js        Spotify-Player
 │  │  ├─ finanzen.js       Seite „Finanzen“: Depot aus Parqet (Wert, Gewinn, Verlauf, Positionen), Parqet verbinden
-│  │  ├─ diagramm.js       Verlaufsdiagramm (SVG) für die Seite „Finanzen“
+│  │  ├─ diagramm.js       Verlaufsdiagramm (SVG) für die Seiten „Finanzen“ und „Solar“
+│  │  ├─ solar.js          Seite „Solar“: Anker Solarbank (jetzt, heute, letzte 7 Tage, Geräte), mit Anker verbinden
 │  │  ├─ einstellungsfenster.js  Fenster „Einstellungen“: Versionsverwaltung, persönliche Angaben, Intranet-Name, Auflösung, Sicherheit
 │  │  ├─ aufloesung.js     Seite für FullHD, WQHD oder 3K vergrößern/verkleinern (Einstellungen → Auflösung)
 │  │  ├─ sicherheit.js     PIN für die Einstellungen, Konfiguration auf den Seiten sperren
@@ -52,7 +53,7 @@ Lokal-Intranet-Hub/
 ## Aufbau der Seite
 
 Dunkles Dashboard in Grün-Grau mit limettengrünem Akzent und schmaler Seitenleiste (nach der Vorlage
-„Intranet · Wetterbereich“). Es gibt fünf Seiten: **Finanzen | Kalender | Dashboard | Shortcuts | Smarthome**. Gewechselt
+„Intranet · Wetterbereich“). Es gibt sechs Seiten: **Finanzen | Kalender | Dashboard | Shortcuts | Solar | Smarthome**. Gewechselt
 wird über das Menü links, die Pfeile oben rechts, die Pfeiltasten ← → oder durch Wischen (Touch).
 Kopfzeile (Begrüßung, Vollbild, Sync, Pfeile) bleibt immer stehen.
 
@@ -64,7 +65,7 @@ Kopfzeile (Begrüßung, Vollbild, Sync, Pfeile) bleibt immer stehen.
 │ ↗  │  18:24:56     ≈         Niedermurach  ┌ Spotify ───────────────┐ │
 │ ⌖  │            ┌─Haus─┐ ☁                 │ [ Cover │ Playlist ]   │ │
 │    │            └──────┘                   │ Titel        ⏮ ▶ ⏭     │ │
-│    │  (Winter)(Nacht)(↑ 08:04)(↓ 16:13)     │ ▏Playlist · …         │ │
+│    │  (Winter)(Nacht)  (↑ 08:04)(↓ 16:13)   │ ▏Playlist · …         │ │
 │ ⇥  │ [Wetter · 7 Tage]   [Nächste 7 Tage]   [Notiz]                   │
 │ ⚙  │                                                                  │
 └────┴──────────────────────────────────────────────────────────────────┘
@@ -92,17 +93,17 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
     Sonne orangeroter. Weil der Himmel hinter dem Haus liegt, verschwinden Wolken und Regen hinter dem Dach.
   - **Rauch aus dem Kamin**, wenn es draußen kälter als 10 °C ist oder von November bis März (`RAUCH` in
     `einstellungen.js`). Er weht mit dem Wind: bei Westwind nach rechts, bei Ostwind nach links.
-  - Unten links: Jahreszeit, Tageszeit, Sonnenauf- und -untergang (je ein Chip).
+  - Unten links Jahreszeit und Tageszeit, unten rechts Sonnenauf- und -untergang (je ein Chip).
   - Ist am Gerät „Bewegung reduzieren“ eingestellt, steht das Wetter still und der Rauch ist aus.
 - **Uhr & Datum** (`uhr.js`): Wird jede Sekunde aktualisiert; die Uhrzeit steht groß oben links im Bild
   „Mein Zuhause“, jede Ziffer rollt beim Wechsel. Zeigt außerdem die Begrüßung
   („Guten Morgen, Anna“ usw., Name aus den Einstellungen) mit Datum und Kalenderwoche darunter.
 - **Sonnenzeiten** (`sonne.js`): Sonnenauf- und -untergang für den Ort aus den Einstellungen, selbst berechnet. Stehen
-  unten links im Bild „Mein Zuhause“.
+  unten rechts im Bild „Mein Zuhause“.
 - **Feiertage** (`feiertage.js`): Die gesetzlichen Feiertage des Bundeslands, das in den Einstellungen beim Ort
   steht (ohne Ort nur die bundesweiten). Werden für jedes Jahr selbst berechnet, auch die beweglichen rund um Ostern
   und der Buß- und Bettag; in Augsburg kommt das Friedensfest dazu.
-- **Seiten** (`seiten.js`): Blättert zwischen Finanzen, Kalender, Dashboard, Shortcuts und Smarthome – über das Menü, die Pfeile,
+- **Seiten** (`seiten.js`): Blättert zwischen Finanzen, Kalender, Dashboard, Shortcuts, Solar und Smarthome – über das Menü, die Pfeile,
   die Pfeiltasten oder Wischen (die Seite folgt dem Finger). Nach 5 Minuten ohne Eingabe geht es zurück zum Dashboard.
 - **Kalender** (`kalender.js`): Große Monatsansicht auf eigener Seite mit Kalenderwochen, Feiertagen
   und den Terminen aus Google Kalender. Nur zum Anzeigen – Termine werden in Google angelegt und geändert;
@@ -118,10 +119,12 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
   eingetragen. Einrichtung siehe [Parqet verbinden](#parqet-verbinden). Links oben der **Gesamtwert** und der
   **Gewinn/Verlust seit dem Kauf** in Euro und Prozent: aktueller Wert der offenen Positionen minus ihr Kaufpreis
   (Konten zählen nicht mit, Dividenden und Verkäufe auch nicht). Beispiel: A gekauft für 1.000 €, jetzt 1.500 €,
-  B gekauft für 500 €, jetzt 250 €: Gewinn +250 € = +16,67 %. Darunter der **Wert des Depots** über 1T, 1W, 1M, 3M,
+  B gekauft für 500 €, jetzt 250 €: Gewinn +250 € = +16,67 %. Daneben (schmal: darunter) drei Kennzahlen für den
+  beim Diagramm gewählten Zeitraum: **erhaltene Dividenden** (vor Steuern und Gebühren, darunter netto), **IZF**
+  (interner Zinsfuß – Rendite pro Jahr, berücksichtigt den Zeitpunkt von Ein- und Auszahlungen) und **TTWROR**
+  (zeitgewichtete Rendite, unabhängig von Ein- und Auszahlungen) – beide so, wie Parqet sie berechnet. Darunter der **Wert des Depots** über 1T, 1W, 1M, 3M,
   YTD, 1J, 3J, 5J oder MAX; darüber die Entwicklung im Zeitraum – Performance laut Parqet in Prozent und der Gewinn
-  in Euro (Kursgewinne + Verkäufe + Dividenden; beim Darüberfahren aufgeschlüsselt, dazu Gebühren, Steuern, TTWROR
-  und IZF). Mit Maus oder Finger über das Diagramm fahren zeigt Datum und Wert. Rechts jede **Position** (größte
+  in Euro (Kursgewinne + Verkäufe + Dividenden; beim Darüberfahren aufgeschlüsselt, dazu Gebühren und Steuern). Mit Maus oder Finger über das Diagramm fahren zeigt Datum und Wert. Rechts jede **Position** (größte
   zuerst) mit Kurs, Stückzahl, Wert und Gewinn seit Kauf; verkaufte Positionen fehlen. Bei mehreren freigegebenen
   Portfolios zählen alle zusammen, bei jeder Position steht, in welchem sie liegt. Neu geholt wird beim Öffnen der
   Seite und jede Minute, solange sie zu sehen ist; der Server fragt Parqet für alle Geräte zusammen höchstens einmal
@@ -131,6 +134,16 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
   `http://192.168.178.1`) und **Shortcuts bearbeiten**: Dann öffnet ein Antippen der Kachel das Fenster zum Ändern
   oder Entfernen. Die Liste liegt in der Datenbank und gilt auf allen Geräten. Beim allerersten Start stehen
   Google Kalender und Gmail drin. Das Symbol (Mail, Kalender, Router, Drucker, Cloud …) wird am Namen erkannt.
+- **Solar** (`solar.js`, Abruf in `server.py`): Die **Anker Solarbank** (Solarbank 1, 2, 3 und neuere) mit den Werten
+  aus der Anker-Cloud – dieselben, die die Anker-App zeigt. Einrichtung siehe [Anker Solarbank verbinden](#anker-solarbank-verbinden).
+  Links oben die Werte von jetzt: **Solar** (bei mehreren Eingängen je PV-Eingang), **Akku** mit Ladestand als Balken und
+  ob er gerade lädt oder entlädt, **Ins Haus** (Ausgang der Solarbank) und – nur mit Anker Smart Meter oder Shelly – der
+  **Hausverbrauch** (mit dem Anteil, der nicht aus dem Netz kommt) und das **Netz** (Bezug oder Einspeisung). Darunter
+  die **Solarleistung heute** als Verlauf, mit der Erzeugung in kWh und der Spitze. Rechts der **Ertrag der letzten
+  7 Tage** als Säulen (heute limettengrün), die Summen **seit Inbetriebnahme** (Strom, CO₂, gespartes Geld – so, wie
+  Anker sie rechnet) und die **Geräte**. Hat das Konto mehrere Anlagen, schaltet man oben in der Karte um. Neu geholt
+  wird beim Öffnen der Seite und jede Minute, solange sie zu sehen ist; der Server fragt Anker für alle Geräte zusammen
+  höchstens einmal pro Minute, Verlauf und Tage höchstens alle 5 Minuten.
 - **Smarthome**: Eigene Seite ganz rechts, noch ohne Inhalt.
 - **Wetter** (`wetter.js`): Aktuelles Wetter für den Ort aus den Einstellungen in den Kacheln ganz oben (Temperatur,
   Höchst/Tiefst, Wind, Luftfeuchte, Regenrisiko), im Bild „Mein Zuhause“ und in der Karte „Wetter“ eine Vorschau für heute und die nächsten 6 Tage (7 Tage):
@@ -146,7 +159,7 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
   weg; läuft gar nichts, steht dort nur eine Note). Darunter Titel und Künstler mit vor/zurück und dem
   limettengrünen Abspielknopf, Fortschritt (springen), Wiedergabegerät und Lautstärke; ganz unten Name der Playlist
   bzw. des Albums. Über „Musik“
-  öffnet sich ein Fenster zum Suchen von Liedern und mit den eigenen Playlists. Ein gesuchtes Lied wird im
+  öffnet sich ein Fenster zum Suchen von Liedern und mit den eigenen Playlists (ganz oben die Lieblingssongs). Ein gesuchtes Lied wird im
   zugehörigen Album weitergespielt. Einrichtung siehe unten.
 - **Einstellungen** (`einstellungsfenster.js`): Knopf unten in der Seitenleiste (nicht auf dem Handy), vier Reiter:
   - **Versionsverwaltung:** „Aktuellste Version ziehen“ holt sofort die neueste Version von GitHub; darunter wählt
@@ -158,12 +171,12 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
   - **Sicherheit** (`sicherheit.js`): **PIN einschalten** – ab dann öffnen sich die Einstellungen nur mit einem
     5-stelligen PIN. Geprüft wird auf dem Server, in der Datenbank liegt nur ein Hash; nach 5 falschen Versuchen
     gibt es 5 Minuten Pause. **Konfiguration sperren** – auf den Seiten lässt sich dann nichts mehr einrichten:
-    Parqet verbinden/trennen (Finanzen), Shortcuts und Spotify an-/abmelden. Die Knöpfe dafür
+    Parqet verbinden/trennen (Finanzen), Anker verbinden/trennen (Solar), Shortcuts und Spotify an-/abmelden. Die Knöpfe dafür
     verschwinden, und der Server lehnt solche Änderungen ab. Musik geht weiter.
     Ohne PIN kann jeder die Sperre in den Einstellungen wieder aufheben.
     **Finanzen sichern** – eigener PIN mit 6 bis 12 Ziffern (auch nur als Hash auf dem Server). Danach sind auf der
-    Seite Finanzen Gesamtwert, Gewinn in Euro, das Diagramm des Depots und bei jeder Position Stückzahl, Wert und
-    Gewinn verschwommen. Über „Entsperren“ (oder Tippen auf die Zahlen) und den PIN werden sie auf diesem
+    Seite Finanzen Gesamtwert, Gewinn und Dividenden in Euro, das Diagramm des Depots und bei jeder Position
+    Stückzahl, Wert und Gewinn verschwommen. Über „Entsperren“ (oder Tippen auf die Zahlen) und den PIN werden sie auf diesem
     Gerät sichtbar – bis 5 Minuten lang nichts getan wird (eigene Uhr, unabhängig von der Rückkehr zum Dashboard).
     Die Eingabe braucht kein OK: Sobald der PIN vollständig ist, wird er geprüft. Ausschalten
     geht nur mit dem PIN der Finanzen. Das ist ein Sichtschutz: Die Zahlen kommen weiterhin vom Server.
@@ -188,9 +201,9 @@ unter `/data`, siehe [Installation auf Linux](#installation-auf-linux)). Jedes G
   an den Server. Termine und Urlaube kommen dazu, alte Notizen werden an die vorhandenen angehängt.
   Überschrieben wird nichts.
 
-Auch die **Parqet-Verbindung** und die **Spotify-Anmeldung** liegen auf dem Server und gelten für alle Geräte. Das
-Depot selbst liegt in Parqet; jeder Browser merkt sich nur den letzten Stand, damit nach dem Neuladen sofort etwas
-dasteht. Nur diese Kopie, die zwischengespeicherten Wetterdaten und die gewählte **Auflösung** bleiben pro Gerät.
+Auch die **Parqet-Verbindung**, die **Anker-Verbindung** und die **Spotify-Anmeldung** liegen auf dem Server und gelten
+für alle Geräte. Das Depot selbst liegt in Parqet, die Werte der Solarbank in der Anker-Cloud; jeder Browser merkt sich
+nur den letzten Stand, damit nach dem Neuladen sofort etwas dasteht. Nur diese Kopie, die zwischengespeicherten Wetterdaten und die gewählte **Auflösung** bleiben pro Gerät.
 
 **Sicherung:** Den Daten-Ordner mit ins Backup nehmen – bei Docker Compose `daten/` neben der
 `docker-compose.yml`, ohne Docker `/var/lib/lokal-intranet-hub`, auf Unraid `/mnt/user/appdata/lokal-intranet-hub`.
@@ -208,6 +221,8 @@ Einträge ändern. Die Seite deshalb nicht ungeschützt ins Internet stellen.
 | Parqet verbinden oder trennen | auf der Seite Finanzen (siehe [Parqet verbinden](#parqet-verbinden)) |
 | Name, Ort (Wetter, Sonne, Feiertage), Name des Intranets | Einstellungen → Persönliche Angaben / Intranet-Name |
 | Anzahl Tage in der Karte „Wetter“ | `WETTER_TAGE` in `src/js/einstellungen.js` |
+| Anker Solarbank verbinden oder trennen | auf der Seite Solar (siehe [Anker Solarbank verbinden](#anker-solarbank-verbinden)) |
+| Wie oft die Solarbank neu geholt wird | `SOLAR_ALLE_SEK` in `src/js/einstellungen.js` (der Server fragt Anker höchstens alle `ANKER_SEK` Sekunden, Verlauf und Tage alle `ANKER_ENERGIE_SEK`, `server/server.py`) |
 | Wie oft das Depot aus Parqet neu geholt wird | `FINANZEN_ALLE_SEK` in `src/js/einstellungen.js` (der Server fragt Parqet höchstens alle `PARQET_SEK` Sekunden, `server/server.py`) |
 | Uhrzeiten für Morgen / Mittag / Abend / Nacht | `ZEITEN` in `src/js/einstellungen.js` |
 | Begrüßungstexte | `GRUSS` in `src/js/einstellungen.js` |
@@ -294,6 +309,35 @@ Der Zugang (Refresh-Token) liegt nur in der Datenbank auf dem Server und geht ni
 rechts auf der Seite Finanzen löscht ihn; Client-ID und Redirect-URL bleiben fürs nächste Verbinden stehen. Läuft
 der Zugang ab oder wird er in Parqet entzogen, zeigt die Seite das an und bietet wieder „Mit Parqet verbinden“.
 
+## Anker Solarbank verbinden
+
+Anker hat keine offizielle Schnittstelle für die Solarbank. Der Server stellt deshalb dieselben Anfragen wie die
+Anker-App an die Anker-Cloud – nachgebaut nach der freien Bibliothek
+[anker-solix-api](https://github.com/thomluther/anker-solix-api), auf der auch die Home-Assistant-Integration beruht.
+Er liest nur; Einstellungen der Solarbank ändert er nicht. Ändert Anker etwas an der Schnittstelle, kann die Seite
+ausfallen, bis das hier angepasst ist.
+
+1. Auf der Startseite zur Seite **Solar** → rechts **E-Mail-Adresse** und **Passwort** des Anker-Kontos eintragen
+   (dasselbe wie in der Anker-App) und das **Land**, in dem das Konto angelegt ist → **Mit Anker verbinden**.
+2. Fertig – die Seite zeigt die Solarbank, auf allen Geräten.
+
+Gut zu wissen:
+
+- **Die Anker-App bleibt angemeldet.** Seit der App-Version 3.10 (Juli 2025) darf ein Konto gleichzeitig in der App und
+  hier angemeldet sein. Wer trotzdem lieber nicht das Hauptkonto nimmt: In der Anker-App ein zweites Konto als
+  **Mitglied** einladen (Anlage teilen) und hier dieses Konto verbinden. Mitglieder sehen die Werte von jetzt; ob Anker
+  ihnen auch Verlauf und Tage zeigt, hängt vom Modell ab.
+- **Das Passwort wird nirgends gespeichert.** Es geht beim Verbinden verschlüsselt an Anker, wie in der App
+  (Schlüsselaustausch ECDH P-256, dann AES-256). Auf dem Server bleibt nur diese verschlüsselte Form – damit meldet er
+  sich von selbst neu an, wenn Anker den Zugang ablaufen lässt. Zurückrechnen lässt sich das Passwort daraus nicht,
+  entschlüsseln kann es nur Anker. Wer die Datenbank hat, könnte sich damit aber bei Anker anmelden – den Daten-Ordner
+  also wie bisher schützen.
+- **Passwort geändert?** Dann lehnt Anker die nächste Anmeldung ab; die Seite meldet das und bietet wieder
+  „Mit Anker verbinden“. **Trennen** oben rechts auf der Seite Solar löscht Zugang und verschlüsseltes Passwort.
+- **Falsches Land** gewählt: Die Anmeldung klappt, aber es erscheint keine Anlage – dann trennen und mit dem richtigen
+  Land neu verbinden.
+- Hausverbrauch und Netz gibt es nur mit **Anker Smart Meter** oder **Shelly 3EM / Pro 3EM** in der Anlage.
+
 ## Spotify einrichten
 
 Spotify erlaubt die Steuerung nur für eine **eigene „App“** im Spotify-Entwicklerbereich. Das ist
@@ -345,6 +389,9 @@ Wichtig:
 - **Wo kommt der Ton raus?** Auf einem Spotify-Gerät: die Spotify-App auf Handy, Tablet oder PC, ein
   Lautsprecher, der Fernseher … Das Gerät wählt man unten im Spotify-Feld. Taucht ein Gerät nicht auf,
   einmal kurz die Spotify-App darauf öffnen. Im Browser selbst wird nicht abgespielt.
+- **Lieblingssongs:** Wer sich vor diesem Update angemeldet hat, muss sich einmal **abmelden und neu
+  anmelden**, damit Spotify auch die Bibliothek freigibt (Recht `user-library-read`). Vorher lassen sie sich
+  abspielen, aber die Titel stehen nicht in der Liste neben dem Player.
 - Ganz entziehen lässt sich der Zugriff unter <https://www.spotify.com/account/apps/>.
 
 ## Installation auf Linux
@@ -474,6 +521,7 @@ Lokal mit `python3 server/server.py` gibt es keine Updates, solange `UPDATE_REPO
 - **Spotify** funktioniert auch unter einer Adresse wie `http://192.168.178.50` – die Anmeldung läuft über den
   Server (siehe „Spotify einrichten“).
 - **Parqet** ebenso – der Server holt das Depot, der Browser fragt nur den Server (siehe „Parqet verbinden“).
+  Dasselbe gilt für die **Anker Solarbank** (siehe „Anker Solarbank verbinden“).
 - **Feste Adresse:** Damit Tablet und Lesezeichen den Hub immer finden, dem Rechner im Router eine feste IP geben
   (FritzBox: **Heimnetz → Netzwerk → Gerät bearbeiten → Diesem Netzwerkgerät immer die gleiche IPv4-Adresse
   zuweisen**).

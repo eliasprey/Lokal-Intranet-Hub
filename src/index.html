@@ -19,7 +19,7 @@
 <div class="app">
 
   <!-- Seitenleiste: schmal nur mit Symbolen; ausgeklappt (ab 1400 px) mit Logo und Namen.
-       Menü (= die fünf Seiten), unten Ausklappen, Version und Einstellungen -->
+       Menü (= die sechs Seiten), unten Ausklappen, Version und Einstellungen -->
   <aside class="leiste">
     <div class="logo">
       <div><b id="hubName">Intranet</b><small>Zuhause</small></div>
@@ -42,6 +42,10 @@
         <span>Shortcuts</span>
       </button>
       <button data-seite="4">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 9h13l2 8h-17z"/><path d="M4.5 13h15M10 9l-.6 8M14 9l.6 8M12 17v4M8.5 21h7"/><path d="M12 2.5v1.5M7.2 4.2l.9 1.1M16.8 4.2l-.9 1.1"/></svg>
+        <span>Solar</span>
+      </button>
+      <button data-seite="5">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M12 17v-3M9.5 12.5a3.5 3.5 0 1 0 5 0"/></svg>
         <span>Smarthome</span>
       </button>
@@ -87,7 +91,7 @@
       </div>
     </header>
 
-    <!-- Fünf Seiten nebeneinander: Finanzen | Kalender | Dashboard | Shortcuts | Smarthome. Wechsel über das Menü, die Pfeile, Wischen oder ← → -->
+    <!-- Sechs Seiten nebeneinander: Finanzen | Kalender | Dashboard | Shortcuts | Solar | Smarthome. Wechsel über das Menü, die Pfeile, Wischen oder ← → -->
     <main class="ansicht">
       <div class="seiten" id="seiten">
 
@@ -100,6 +104,13 @@
               <div class="ds-zahlen" id="depotZahlen">
                 <div><small>Gesamtwert</small><b id="depotWert">–</b></div>
                 <div><small id="dsGewinnText">Gewinn / Verlust seit Kauf</small><b id="depotGewinn">–</b><span id="depotGewinnProz"></span></div>
+                <!-- Kennzahlen für den Zeitraum, der beim Diagramm gewählt ist -->
+                <div class="ds-klein"><small title="Im Zeitraum erhaltene Dividenden vor Steuern und Gebühren">Dividenden <span class="ds-zeitraum"></span></small>
+                  <b id="depotDividenden">–</b><span class="ds-unter" id="depotDividendenNetto"></span></div>
+                <div class="ds-klein"><small title="Interner Zinsfuß: Rendite pro Jahr – berücksichtigt, wann wie viel Geld ein- und ausgezahlt wurde">IZF <span class="ds-zeitraum"></span></small>
+                  <b id="depotIzf">–</b></div>
+                <div class="ds-klein"><small title="Zeitgewichtete Rendite: Entwicklung der Anlagen, unabhängig davon, wann Geld ein- und ausgezahlt wurde">TTWROR <span class="ds-zeitraum"></span></small>
+                  <b id="depotTtwror">–</b></div>
               </div>
             </section>
             <section class="karte chart-karte">
@@ -200,7 +211,8 @@
               </div>
               <div class="zuhause-chips">
                 <span class="chip jz" id="chipJahreszeit"></span><span class="chip" id="chipTageszeit"></span>
-                <!-- Sonnenauf- und -untergang (sonne.js) -->
+              </div>
+              <div class="zuhause-sonne">   <!-- unten rechts: Sonnenauf- und -untergang (sonne.js) -->
                 <span class="chip sonne-chip" title="Sonnenaufgang">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19h18M7 19a5 5 0 0 1 10 0"/><path d="M12 11V4M9 7l3-3 3 3"/></svg>
                   <span id="aufgang">–</span>
@@ -289,6 +301,67 @@
             <div class="sc-knoepfe">
               <button id="scBearbeiten">Shortcuts bearbeiten</button>
               <button class="primary" id="scNeu">Shortcut hinzufügen</button>
+            </div>
+          </section>
+        </section>
+
+        <!-- Solar: die Anker Solarbank aus der Anker-Cloud – links die Werte von jetzt und die Solarleistung heute, rechts die
+             letzten 7 Tage, die Summen seit Inbetriebnahme und die Geräte bzw. „Mit Anker verbinden“ (solar.js) -->
+        <section class="seite sol" aria-label="Solar">
+          <div class="sol-links">
+            <section class="karte sol-jetzt">
+              <div class="karte-kopf"><h3 id="solTitel">Solarbank</h3>
+                <div class="zeitraeume" id="solAnlagen" hidden></div>   <!-- mehrere Anlagen im Konto: umschalten -->
+                <small id="solStand"></small></div>
+              <div class="sol-werte">
+                <div class="sol-wert" id="solSolar"><small>Solar</small><b>–</b><span></span></div>
+                <div class="sol-wert" id="solAkku"><small>Akku</small><b>–</b><span></span>
+                  <div class="sol-balken" aria-hidden="true"><i></i></div></div>
+                <div class="sol-wert" id="solAusgang"><small>Ins Haus</small><b>–</b><span></span></div>
+                <div class="sol-wert" id="solVerbrauch" hidden><small>Hausverbrauch</small><b>–</b><span></span></div>
+                <div class="sol-wert" id="solNetz" hidden><small>Netz</small><b>–</b><span></span></div>
+              </div>
+            </section>
+            <section class="karte chart-karte">
+              <div class="chart-kopf">
+                <div class="chart-titel"><h3>Solarleistung heute</h3><small id="solHeute"></small></div>
+              </div>
+              <div class="chart" id="solChart"></div>
+            </section>
+          </div>
+
+          <section class="karte sol-rechts">
+            <div class="karte-kopf"><h3 id="solRechtsTitel">Letzte 7 Tage</h3><small id="solTageSumme"></small>
+              <button id="akTrennen" hidden title="Verbindung zur Anker-Cloud trennen">Trennen</button></div>
+            <div class="sol-inhalt" id="solInhalt">
+              <div class="sol-tage" id="solTage"></div>
+              <h4 class="sol-zwischen">Seit Inbetriebnahme</h4>
+              <div class="sol-gesamt" id="solGesamt"></div>
+              <h4 class="sol-zwischen">Geräte</h4>
+              <div class="sol-geraete" id="solGeraete"></div>
+            </div>
+            <!-- Noch nicht verbunden: mit dem Anker-Konto anmelden (wie in der Anker-App) -->
+            <div class="pq-einrichten" id="akEinrichten" hidden>
+              <p class="pq-hinweis" id="akHinweis"></p>
+              <form class="pq-form" id="akForm">
+                <ol class="pq-schritte">
+                  <li><label for="akEmail">E-Mail-Adresse des Anker-Kontos (wie in der Anker-App):</label>
+                    <input type="email" id="akEmail" autocomplete="username" spellcheck="false" placeholder="name@beispiel.de"></li>
+                  <li><label for="akPasswort">Passwort des Anker-Kontos:</label>
+                    <input type="password" id="akPasswort" autocomplete="current-password"></li>
+                  <li><label for="akLand">Land, in dem das Konto angelegt ist:</label>
+                    <select id="akLand">
+                      <option value="DE">Deutschland</option><option value="AT">Österreich</option><option value="CH">Schweiz</option>
+                      <option value="LU">Luxemburg</option><option value="NL">Niederlande</option><option value="BE">Belgien</option>
+                      <option value="FR">Frankreich</option><option value="IT">Italien</option><option value="ES">Spanien</option>
+                      <option value="PL">Polen</option><option value="CZ">Tschechien</option><option value="DK">Dänemark</option>
+                    </select></li>
+                </ol>
+                <p class="fin-fehler" id="akFehler"></p>
+                <button type="submit" class="primary" id="akVerbinden">Mit Anker verbinden</button>
+                <p class="ak-klein">Das Passwort geht verschlüsselt an Anker, so wie in der App. Auf dem Server bleibt nur diese
+                  verschlüsselte Form, mit der er sich neu anmeldet, wenn Anker den Zugang ablaufen lässt. Das Passwort selbst wird nirgends gespeichert.</p>
+              </form>
             </div>
           </section>
         </section>

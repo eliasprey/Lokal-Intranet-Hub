@@ -127,8 +127,10 @@ let spKontext = null, spKontextLaedt = '', spMarkiert = null;   // spKontext: { 
 const spTitelDaten = (t, bilder) => ({ uri: t.uri, name: t.name, dauer: t.duration_ms,
   kuenstler: (t.artists || []).map(a => a.name).join(', ') || t.show?.name || '', bild: spBild(t.album?.images || bilder, true) });
 
-async function spSammlung(typ, id) {             // typ: 'playlist' oder 'album'
-  const d = await spApi(`/${typ}s/${id}`);
+async function spSammlung(typ, uri) {            // typ: 'playlist', 'album' oder 'collection' (die Lieblingssongs)
+  const d = typ === 'collection'                 // Lieblingssongs: keine Playlist, sondern die Bibliothek (/me/tracks)
+    ? { name: 'Lieblingssongs', uri, tracks: await spApi('/me/tracks?limit=50') }
+    : await spApi(`/${typ}s/${uri.split(':').pop()}`);
   const titel = [];
   let seite = d.tracks || d.items;               // je nach Stand der Spotify-API heißt die Liste „tracks“ oder „items“
   while (seite) {
@@ -146,12 +148,12 @@ async function spWarteschlange() {
 async function spKontextLaden() {
   const ctx = spStatus?.context, typ = ctx?.type;
   if (!spStatus?.item) { spKontext = null; spKontextLaedt = ''; return spListeZeigen(); }
-  const sammlung = typ === 'playlist' || typ === 'album';
+  const sammlung = typ === 'playlist' || typ === 'album' || typ === 'collection';
   const schluessel = sammlung ? ctx.uri : 'warteschlange:' + spStatus.item.uri;   // Warteschlange bei jedem Titelwechsel neu
   if (schluessel === spKontext?.schluessel || schluessel === spKontextLaedt) return;
   spKontextLaedt = schluessel;
   let neu = null;
-  if (sammlung) try { neu = await spSammlung(typ, ctx.uri.split(':').pop()); } catch (e) {}
+  if (sammlung) try { neu = await spSammlung(typ, ctx.uri); } catch (e) {}
   if (!neu?.titel.length) try { neu = await spWarteschlange(); } catch (e) {}
   if (spKontextLaedt !== schluessel) return;      // inzwischen läuft etwas anderes
   spKontextLaedt = '';
@@ -315,13 +317,26 @@ async function spSuchen(weitere) {
     liste.appendChild(mehr);
   }
 }
+/* Bild der Lieblingssongs (Spotify liefert dafür keins): Herz in Limette auf Kartengrund */
+const SP_HERZ = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">'
+  + '<rect width="44" height="44" fill="#232b28"/><path fill="#d9ff68" d="M22 32l-1.5-1.3C15 25.8 12 23 12 19.3 12 16.4 14.3 14 17.3 14'
+  + 'c1.8 0 3.5.9 4.7 2.2 1.2-1.3 2.9-2.2 4.7-2.2 3 0 5.3 2.4 5.3 5.3 0 3.7-3 6.5-8.5 11.4z"/></svg>');
 async function spPlaylists() {
   spListeText('Lade Playlists …');
-  let d;
-  try { d = await spApi('/me/playlists?limit=50'); } catch (e) { return spListeText('Playlists konnten nicht geladen werden: ' + e.message); }
+  let d, ich, lieblinge;
+  try {
+    [d, ich, lieblinge] = await Promise.all([spApi('/me/playlists?limit=50'), spApi('/me').catch(() => null),
+      spApi('/me/tracks?limit=1').catch(e => e)]);
+  } catch (e) { return spListeText('Playlists konnten nicht geladen werden: ' + e.message); }
   const listen = (d?.items || []).filter(Boolean);
-  if (!listen.length) return spListeText('Keine Playlists gefunden.');
+  if (!listen.length && !ich?.id) return spListeText('Keine Playlists gefunden.');
   $('spListe').innerHTML = '';
+  if (ich?.id) {     // Die Lieblingssongs fehlen in /me/playlists – Spotify spielt sie als „spotify:user:…:collection“
+    const info = !(lieblinge instanceof Error) ? (lieblinge?.total ?? '?') + ' Titel'
+      : lieblinge.status === 403 ? 'Titel anzeigen: Spotify einmal ab- und wieder anmelden' : '';
+    $('spListe').appendChild(spTreffer(SP_HERZ, 'Lieblingssongs', info,
+      () => spAbspielen({ context_uri: `spotify:user:${ich.id}:collection` })));
+  }
   listen.forEach(p => {
     const anzahl = (p.items || p.tracks)?.total;
     $('spListe').appendChild(spTreffer(spBild(p.images, true), p.name,

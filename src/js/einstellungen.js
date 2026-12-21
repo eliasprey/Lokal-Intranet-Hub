@@ -17,4 +17,5 @@ export const WETTER_TAGE = 7;                       // heute + 6 Tage
 export const WETTER_ALLE_MIN = 15;                  // so oft das Wetter neu holen
 
 export const FINANZEN_ALLE_SEK = 60;                // Finanzen: so oft das Depot aus Parqet neu holen, solange die Seite offen ist
+export const SOLAR_ALLE_SEK = 60;                   // Solar: so oft die Solarbank aus der Anker-Cloud neu holen, solange die Seite offen ist
 

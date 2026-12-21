@@ -105,9 +105,24 @@ function zeige() {
   $('depotGewinnProz').className = sum?.n ? richtung(sum.gewinn) : 'leer';
   $('dsGewinnText').title = 'Offene Positionen gegenüber ihrem Kaufpreis – ohne Dividenden und Verkäufe';
 
+  zeigeKennzahlen();
   zeigeEinrichten();
   zeigeListe(s);
   zeichneChart();
+}
+
+/* Oben rechts daneben: erhaltene Dividenden, IZF und TTWROR im gewählten Zeitraum (wie das Diagramm).
+   Hat Parqet im Zeitraum keine Dividenden, fehlt der Wert – das sind dann 0 €. */
+function zeigeKennzahlen() {
+  const k = daten.parqet.verbunden ? staende[zeitraum]?.d?.summe : null;
+  document.querySelectorAll('.ds-zahlen .ds-zeitraum').forEach(e => { e.textContent = '· ' + ZEITRAUM_NAME[zeitraum]; });
+  const dividenden = k ? k.dividenden ?? 0 : null;
+  $('depotDividenden').textContent = dividenden != null ? geld(dividenden) : '–';
+  $('depotDividendenNetto').textContent = dividenden && k.dividendenNetto != null ? 'netto ' + geld(k.dividendenNetto) : '';
+  [['depotIzf', k?.xirr], ['depotTtwror', k?.ttwror]].forEach(([id, w]) => {
+    $(id).textContent = w != null ? prozent(anteil(w)) : '–';
+    $(id).className = w != null ? richtung(w) : '';
+  });
 }
 
 /* ---- Rechts: jede Position; einmal aufbauen, danach nur Texte ändern ---- */
@@ -211,8 +226,7 @@ function zeichneChart() {
   aenderung.title = [                             // Aufschlüsselung beim Darüberfahren
     s.kursgewinn ? 'Kursgewinne ' + differenz(s.kursgewinn) : '', s.realisiert ? 'Verkäufe ' + differenz(s.realisiert) : '',
     s.dividenden ? 'Dividenden ' + differenz(s.dividenden) : '', s.gebuehren ? 'Gebühren ' + geld(s.gebuehren) : '',
-    s.steuern ? 'Steuern ' + geld(s.steuern) : '', s.ttwror != null ? 'TTWROR ' + prozent(anteil(s.ttwror)) : '',
-    s.xirr != null ? 'IZF ' + prozent(anteil(s.xirr)) : ''].filter(Boolean).join(' · ');
+    s.steuern ? 'Steuern ' + geld(s.steuern) : ''].filter(Boolean).join(' · ');
   chart.setze({ punkte, wertText: w => geld(w), zeitText, achse,
     beschreibung: `Wert des Depots ${ZEITRAUM_NAME[zeitraum]}: ${geld(punkte[0][1])} bis ${geld(punkte.at(-1)[1])}` });
 }
@@ -298,7 +312,7 @@ export function starteFinanzen() {
     b.onclick = () => {
       zeitraum = b.dataset.zeitraum;
       try { localStorage.setItem(STORE_Z, zeitraum); } catch (e) {}
-      zeichneChart(); holen();
+      zeige(); holen();                           // Diagramm und Kennzahlen gehören zum Zeitraum
     };
   });
   $('pqForm').addEventListener('submit', verbinden);

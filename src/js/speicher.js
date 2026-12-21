@@ -15,6 +15,7 @@ const STORE_P = 'intranet.profil.v1';
 const STORE_S = 'intranet.shortcuts.v1';
 const STORE_SI = 'intranet.sicherheit.v1';
 const STORE_PQ = 'intranet.parqet.v1';
+const STORE_AK = 'intranet.anker.v1';
 const STORE_W = 'intranet.warteschlange.v1';    // Änderungen, die noch nicht beim Server angekommen sind
 const STORE_V = 'intranet.version.v1';          // Stand der Kopie (zählt der Server bei jeder Änderung hoch)
 const STORE_M = 'intranet.uebernommen.v1';      // alte Daten dieses Geräts sind schon an den Server gegangen
@@ -28,12 +29,14 @@ const WARTEN_SEK = 25;                           // so lange hält der Server di
    Wetter/Sonne/Feiertage, shortcuts: [{ id, name, url }],
    sicherheit: { pin, gesperrt, finanzen, finanzenStellen } – PIN für die Einstellungen an, Konfiguration auf den Seiten
    gesperrt, Finanzen mit eigenem PIN gesichert und dessen Länge (0 = unbekannt) (sicherheit.js),
-   parqet: { verbunden, fehler, clientId, rueckSprung } – Verbindung zu Parqet (finanzen.js; ändern nur über api/parqet/…) */
+   parqet: { verbunden, fehler, clientId, rueckSprung } – Verbindung zu Parqet (finanzen.js; ändern nur über api/parqet/…),
+   anker: { verbunden, fehler, email, land } – Verbindung zur Anker-Cloud für die Solarbank (solar.js; ändern nur über api/anker/…) */
 const PROFIL_LEER = { name: '', hub: '', ort: null };
 const SICHERHEIT_LEER = { pin: false, gesperrt: false, finanzen: false, finanzenStellen: 0 };
 const PARQET_LEER = { verbunden: false, fehler: '', clientId: '', rueckSprung: '' };
+const ANKER_LEER = { verbunden: false, fehler: '', email: '', land: 'DE' };
 export const daten = { termine: {}, urlaube: [], notizen: '', profil: { ...PROFIL_LEER }, shortcuts: [],
-  sicherheit: { ...SICHERHEIT_LEER }, parqet: { ...PARQET_LEER } };
+  sicherheit: { ...SICHERHEIT_LEER }, parqet: { ...PARQET_LEER }, anker: { ...ANKER_LEER } };
 
 /* Das frühere, von Hand gepflegte Depot (vor Parqet): Kopien in diesem Browser entfernen */
 ['intranet.depot.v1', 'intranet.watchlist.v1', 'intranet.kurse.v1', 'intranet.finanzen.ansicht.v1']
@@ -49,6 +52,7 @@ function kopieLaden() {
   daten.shortcuts = lies(STORE_S, []);
   daten.sicherheit = { ...SICHERHEIT_LEER, ...lies(STORE_SI, {}) };
   daten.parqet = { ...PARQET_LEER, ...lies(STORE_PQ, {}) };
+  daten.anker = { ...ANKER_LEER, ...lies(STORE_AK, {}) };
   try { daten.notizen = localStorage.getItem(STORE_N) || ''; } catch (e) {}   // Notizen als reiner Text
 }
 function kopieSpeichern() {
@@ -58,6 +62,7 @@ function kopieSpeichern() {
   schreib(STORE_S, daten.shortcuts);
   schreib(STORE_SI, daten.sicherheit);
   schreib(STORE_PQ, daten.parqet);
+  schreib(STORE_AK, daten.anker);
   try { localStorage.setItem(STORE_N, daten.notizen); } catch (e) {}
 }
 
@@ -171,6 +176,7 @@ function uebernehmen(d) {
   daten.profil = { ...PROFIL_LEER, ...d.profil }; daten.shortcuts = d.shortcuts || [];
   daten.sicherheit = { ...SICHERHEIT_LEER, ...d.sicherheit };
   daten.parqet = { ...PARQET_LEER, ...d.parqet };
+  daten.anker = { ...ANKER_LEER, ...d.anker };
   warteschlange.forEach(anwenden);          // eigene, noch nicht gesendete Änderungen obendrauf
   version = d.version;
   schreib(STORE_V, version);

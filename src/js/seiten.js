@@ -1,4 +1,4 @@
-/* Seiten nebeneinander (Finanzen | Kalender | Dashboard | Shortcuts | Smarthome).
+/* Seiten nebeneinander (Finanzen | Kalender | Dashboard | Shortcuts | Solar | Smarthome).
    Wechsel über das Menü (alles mit data-seite), die Pfeile oben, die Pfeiltasten oder per Wischen am Touchscreen. */
 import { $, zoom } from './hilfen.js';
 

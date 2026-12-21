@@ -1,8 +1,8 @@
 /* Einstellungen → Sicherheit:
    - PIN: 5 Ziffern, ohne die sich das Fenster Einstellungen nicht öffnet. Geprüft wird auf dem Server (server.py),
      der nur einen Hash kennt – der PIN selbst wird nirgends im Browser gespeichert.
-   - Konfiguration sperren: Auf den Seiten lässt sich nichts mehr einrichten (Parqet verbinden/trennen, Shortcuts,
-     Spotify-Anmeldung). Die Knöpfe dafür verschwinden (Klasse konfig-gesperrt am <body>, siehe style.css), und der
+   - Konfiguration sperren: Auf den Seiten lässt sich nichts mehr einrichten (Parqet und Anker verbinden/trennen,
+     Shortcuts, Spotify-Anmeldung). Die Knöpfe dafür verschwinden (Klasse konfig-gesperrt am <body>, siehe style.css), und der
      Server lehnt solche Änderungen ab. Musik bleibt bedienbar.
    - Finanzen sichern: eigener PIN mit mindestens 6 Ziffern. Dann sind auf der Seite Finanzen der Gesamtwert, der
      Gewinn in Euro, das Diagramm des Depots und bei jeder Position Stückzahl, Wert und Gewinn verschwommen
