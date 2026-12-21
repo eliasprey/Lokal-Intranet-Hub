@@ -200,10 +200,13 @@
           </div>
 
           <div class="dash-mitte">
-            <!-- Hintergrundbild je Jahreszeit und Tageszeit, weich überblendet (uhr.js) -->
-            <section class="karte zuhause">
-              <div class="bg active" id="bgA"><div class="main"></div></div>
-              <div class="bg" id="bgB"><div class="main"></div></div>
+            <!-- Das Haus (Tag/Nacht) vor gezeichneter Landschaft mit dem aktuellen Wetter (zuhause.js):
+                 hinten Himmel und Landschaft, dann das Haus, vorne Regen, Schnee, Nebel, Blitz -->
+            <section class="karte zuhause" id="zuhause">
+              <canvas id="szeneHinten" aria-hidden="true"></canvas>
+              <img class="haus" id="hausTag" alt="" draggable="false">
+              <img class="haus" id="hausNacht" alt="" draggable="false">
+              <canvas id="szeneVorne" aria-hidden="true"></canvas>
               <div class="zuhause-kopf">
                 <!-- Uhrzeit oben links im Bild: jede Ziffer rollt beim Wechsel (uhr.js) -->
                 <div class="uhr-zeit" aria-label="Uhrzeit"><b id="time"></b><span id="sek"></span></div>

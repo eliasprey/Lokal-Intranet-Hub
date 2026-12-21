@@ -77,6 +77,12 @@ function tage(stunden) {
   });
 }
 
+/* Niederschlag in mm pro Stunde – aus den letzten 10, 30 oder 60 Minuten, je nachdem, was die Station meldet */
+function proStunde(w) {
+  const r = [[w.precipitation_10, 6], [w.precipitation_30, 2], [w.precipitation_60, 1]].filter(([v]) => v != null).map(([v, f]) => v * f);
+  return r.length ? Math.max(...r) : null;
+}
+
 const ortSchluessel = () => { const o = daten.profil.ort; return o ? `${o.lat},${o.lon}` : ''; };
 
 async function abrufen() {
@@ -91,12 +97,19 @@ async function abrufen() {
     zeit: Date.now(),
     ort: `${o.lat},${o.lon}`,
     stand: w.timestamp,
-    jetzt: { icon: symbolJetzt(w), temperatur: w.temperature, wind: w.wind_speed_10, feuchte: w.relative_humidity },
+    jetzt: { icon: symbolJetzt(w), temperatur: w.temperature, wind: w.wind_speed_10, windRichtung: w.wind_direction_10,
+      feuchte: w.relative_humidity, bewoelkung: w.cloud_cover, niederschlag: proStunde(w), sicht: w.visibility },
     tage: tage(vorhersage.weather),
   };
 }
 
 /* ================= Anzeige ================= */
+/* Das Bild „Mein Zuhause“ (zuhause.js) bekommt das aktuelle Wetter mit – oder null, solange kein Ort eingestellt ist */
+const wetterBeobachter = [];
+let letztesWetter;
+export function beiWetter(fn) { wetterBeobachter.push(fn); if (letztesWetter !== undefined) fn(letztesWetter); }
+function wetterMelden(j) { letztesWetter = j; wetterBeobachter.forEach(fn => fn(j)); }
+
 const windText = kmh => kmh < 6 ? 'Windstill' : kmh < 20 ? 'Leichte Brise' : kmh < 39 ? 'Mäßiger Wind' : kmh < 62 ? 'Starker Wind' : 'Sturm';
 const feuchteText = p => p < 40 ? 'Trocken' : p <= 65 ? 'Angenehm' : 'Feucht';
 
@@ -118,6 +131,7 @@ function zeigen(w) {
   $('kRegen').textContent = heute ? heute.regen + ' %' : '–';
   $('wetterStand').textContent = 'DWD · Stand ' + new Date(w.stand).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   $('wetterStand').title = 'Quelle: Deutscher Wetterdienst, über brightsky.dev';
+  wetterMelden(j);
 
   /* Vorschau: je Tag ein Balken von Tiefst- bis Höchstwert, alle Tage auf derselben Skala */
   const werte = tage.flatMap(t => [t.min, t.max]).filter(t => t != null);
@@ -164,6 +178,7 @@ function ohneOrt() {
   $('kAussenText').textContent = 'Kein Ort eingestellt';
   $('wetterTage').innerHTML = '<p class="empty">Unter Einstellungen → Persönliche Angaben einen Ort eintragen.</p>';
   $('wetterTage').style.gridTemplateColumns = '';
+  wetterMelden(null);
 }
 
 function ortZeigen() {

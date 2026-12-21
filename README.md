@@ -23,7 +23,8 @@ Lokal-Intranet-Hub/
 │  │  ├─ einstellungen.js  alle Einstellungen an einem Ort
 │  │  ├─ hilfen.js         kleine Hilfsfunktionen (Datum, Kalenderwoche …)
 │  │  ├─ speicher.js       Termine, Urlaube, Notizen, Depot: Abgleich mit der Datenbank, Kopie im Browser
-│  │  ├─ uhr.js            Uhr, Datum, Begrüßung, Bild „Mein Zuhause“
+│  │  ├─ uhr.js            Uhr, Datum, Begrüßung, Jahres- und Tageszeit fürs Bild „Mein Zuhause“
+│  │  ├─ zuhause.js        Bild „Mein Zuhause“: Haus vor gezeichneter Landschaft mit dem aktuellen Wetter
 │  │  ├─ feiertage.js      Feiertage je Bundesland
 │  │  ├─ kalender.js       Kalender (nur anzeigen), Tagesansicht, „Nächste 7 Tage“
 │  │  ├─ google.js         Termine aus Google Kalender (nur lesen), Verbinden unter Einstellungen → Kalender
@@ -38,7 +39,7 @@ Lokal-Intranet-Hub/
 │  │  ├─ vollbild.js       Button oben rechts: Vollbildmodus an/aus
 │  │  ├─ leiste.js         Seitenleiste ein-/ausklappen (nur Symbole), gilt nur für dieses Gerät
 │  │  └─ shortcuts.js      Seite „Shortcuts“: Kacheln anlegen, ändern, entfernen
-│  └─ assets/backgrounds/  16 Hintergrundbilder, benannt nach <jahreszeit>_<tageszeit>.jpg
+│  └─ assets/haus/         das Haus bei Tag und bei Nacht (haus_tag.png, haus_nacht.png – freigestellt)
 ├─ Dockerfile              baut das Docker-Image (Python + Seite, Datenbank unter /data)
 ├─ docker-compose.yml      Start mit Docker Compose auf jedem Linux-Rechner
 ├─ .github/workflows/      baut bei jedem Push auf main das Docker-Image (GitHub Actions, amd64 + arm64)
@@ -81,9 +82,19 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
 
 ## Was macht der Code? (grob)
 
-- **Mein Zuhause** (`uhr.js`): Je nach Jahreszeit und Tageszeit wird das passende Bild in der Karte
-  „Mein Zuhause“ geladen und weich überblendet. Ab Sonnenuntergang kommt immer das Nachtbild (im Winter also
-  schon am Nachmittag); bis dahin höchstens das Abendbild.
+- **Mein Zuhause** (`zuhause.js`, Tages- und Jahreszeit aus `uhr.js`): Das Haus (zwei freigestellte Bilder, Tag
+  und Nacht) steht vor einer gezeichneten Landschaft, die das **aktuelle Wetter** zeigt:
+  - **Himmel und Licht** je Tageszeit (Morgen, Mittag, Abend, Nacht), weich überblendet. Ab Sonnenuntergang ist
+    Nacht (im Winter also schon am Nachmittag), bis dahin höchstens Abend. Abends und morgens und bei trübem Wetter
+    leuchten die Fenster schon, nachts kommt das Nachtbild ganz.
+  - **Landschaft** je Jahreszeit: Wiese, Waldrand (Blüten, Sommergrün, Herbstlaub, kahl) und Berge.
+  - **Wetter** vom DWD: Sonne oben rechts mit drehenden Strahlen, nachts Mond (in der echten Mondphase) und
+    Sterne. Wolken je nach Bewölkung, sie ziehen mit dem Wind. Regen (Dichte nach Niederschlagsmenge, schräg
+    nach Windstärke) spritzt auf dem Dach und der Wiese auf; Schnee, Schneeregen, Hagel, Nebelschwaden, Gewitter
+    mit Blitzen (`BLITZ` in `einstellungen.js`), bei Sturm fliegen Blätter. Bei Kälte (bis 10 °C) raucht der Kamin.
+  - **Schneedecke** auf Wiese, Bäumen und Dach, solange es schneit – im Winter auch bei Frost (bis 1 °C).
+  - Die Bewegung läuft nur, solange die Karte zu sehen ist. Ist am Gerät „Bewegung reduzieren“ eingestellt, bleibt
+    das Bild stehen und zeigt das Wetter trotzdem.
 - **Uhr & Datum** (`uhr.js`): Wird jede Sekunde aktualisiert; die Uhrzeit steht groß oben links im Bild
   „Mein Zuhause“, jede Ziffer rollt beim Wechsel. Zeigt außerdem die Begrüßung
   („Guten Morgen, Anna“ usw., Name aus den Einstellungen) mit Datum und Kalenderwoche darunter.
@@ -127,7 +138,7 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
   Google Kalender und Gmail drin. Das Symbol (Mail, Kalender, Router, Drucker, Cloud …) wird am Namen erkannt.
 - **Smarthome**: Eigene Seite ganz rechts, noch ohne Inhalt.
 - **Wetter** (`wetter.js`): Aktuelles Wetter für den Ort aus den Einstellungen in den Kacheln ganz oben (Temperatur,
-  Höchst/Tiefst, Wind, Luftfeuchte, Regenrisiko) und in der Karte „Wetter“ eine Vorschau für heute und die nächsten 6 Tage (7 Tage):
+  Höchst/Tiefst, Wind, Luftfeuchte, Regenrisiko), im Bild „Mein Zuhause“ und in der Karte „Wetter“ eine Vorschau für heute und die nächsten 6 Tage (7 Tage):
   je Tag ein Balken von Tiefst- bis Höchstwert, dazu die Regenwahrscheinlichkeit (ab 10 %). Die Daten stammen vom Deutschen Wetterdienst (DWD) und kommen
   kostenlos und ohne Anmeldung über <https://brightsky.dev>. Sie werden alle 15 Minuten neu geladen und
   im Browser zwischengespeichert, damit nach dem Neuladen sofort etwas dasteht.
@@ -203,7 +214,8 @@ Einträge ändern. Die Seite deshalb nicht ungeschützt ins Internet stellen.
 | Begrüßungstexte | `GRUSS` in `src/js/einstellungen.js` |
 | Anzahl Tage in der Übersicht | `UEBERSICHT_TAGE` in `src/js/einstellungen.js` |
 | Farben (Hintergrund, Karten, Akzent-Blau) | Variablen in `:root` oben in `src/css/style.css` |
-| Hintergrundbilder | Dateien in `src/assets/backgrounds/` mit gleichem Namen ersetzen |
+| Haus im Bild „Mein Zuhause“ | `haus_tag.png` und `haus_nacht.png` in `src/assets/haus/` ersetzen – PNG mit Transparenz, beide gleich groß und deckungsgleich. Dachkante und Kamin erkennt die Seite selbst |
+| Blitze bei Gewitter an/aus | `BLITZ` in `src/js/einstellungen.js` |
 
 ## Ausprobieren
 
@@ -226,6 +238,12 @@ Umgebungsvariablen setzen, z. B.
 
 **Andere Uhrzeit oder Jahreszeit ansehen:** Hänge `?zeit=…` an die Adresse, z. B.
 `http://127.0.0.1:5500/?zeit=2027-01-15T07:30` für einen Wintermorgen.
+
+**Anderes Wetter im Bild ansehen:** `?wetter=…` mit `sonne`, `teils`, `bewoelkt`, `nebel`, `wind`, `regen`,
+`starkregen`, `schneeregen`, `schnee`, `hagel` oder `gewitter` – auch zusammen mit `?zeit=…`, z. B.
+`http://127.0.0.1:8080/?zeit=2027-01-15T19:00&wetter=schnee` für eine verschneite Winternacht. Das gilt nur fürs
+Bild, die Kacheln zeigen weiter das echte Wetter. Das Bild liest die Dachkante aus dem Hausbild und braucht dafür
+einen Webserver (`server.py`, Live Server o. Ä.).
 
 ## Google Kalender verbinden
 

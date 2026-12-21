@@ -1,10 +1,11 @@
-/* Uhr, Datum, Begrüßung und das Bild „Mein Zuhause“ (je nach Jahreszeit und Tageszeit) */
-import { BILDER_ORDNER, ZEITEN, GRUSS } from './einstellungen.js';
+/* Uhr, Datum, Begrüßung – und welche Jahreszeit und Tageszeit das Bild „Mein Zuhause“ zeigt (gezeichnet in zuhause.js) */
+import { ZEITEN, GRUSS } from './einstellungen.js';
 import { $, pad, kalenderwoche } from './hilfen.js';
 import { sonnenzeiten } from './sonne.js';
 import { daten } from './speicher.js';
+import { setzeZeit } from './zuhause.js';
 
-/* ================= Bild „Mein Zuhause“ ================= */
+/* ================= Jahreszeit und Tageszeit fürs Bild „Mein Zuhause“ ================= */
 function jahreszeit(d) {
   const m = d.getMonth() + 1;
   if (m >= 3 && m <= 5) return 'fruehling';
@@ -33,24 +34,6 @@ function bildTageszeit(d) {
 }
 const NAMEN = { fruehling: 'Frühling', sommer: 'Sommer', herbst: 'Herbst', winter: 'Winter',
   morgens: 'Morgen', mittags: 'Mittag', abends: 'Abend', nachts: 'Nacht' };
-
-const layers = [$('bgA'), $('bgB')];
-let aktiv = 0, aktuellesBild = null;
-function setzeHintergrund(d) {
-  const k = jahreszeit(d) + '_' + bildTageszeit(d);
-  if (k === aktuellesBild) return;
-  // ?v=… : Bilder werden eine Woche zwischengespeichert – nach einem Update (neue Version) holt der Browser sie neu
-  const v = window.INTRANET_CONFIG?.version, url = BILDER_ORDNER + k + '.jpg' + (v ? '?v=' + v.slice(0, 7) : '');
-  const next = layers[1 - aktiv];
-  const img = new Image();
-  img.onload = () => {
-    next.querySelectorAll('.fill, .main').forEach(e => e.style.backgroundImage = `url("${url}")`);
-    next.classList.add('active');
-    layers[aktiv].classList.remove('active');
-    aktiv = 1 - aktiv; aktuellesBild = k;
-  };
-  img.src = url;
-}
 
 /* ================= Uhr & Datum ================= */
 /* Vorschau: index.html?zeit=2027-01-15T07:30 zeigt die Seite zu dieser Uhrzeit (Uhr läuft von dort weiter) */
@@ -87,7 +70,7 @@ function tick(neuerTag) {
   $('chipTageszeit').textContent = NAMEN[bildTageszeit(d)];   // passend zum Bild
   document.body.dataset.jahreszeit = jz;
   $('gruss').textContent = GRUSS[tz] + (daten.profil.name ? ', ' + daten.profil.name : '');   // Name aus den persönlichen Angaben
-  setzeHintergrund(d);
+  setzeZeit(jz, bildTageszeit(d), d);
   if (d.toDateString() !== lastDay) { lastDay = d.toDateString(); neuerTag(); }
 }
 
