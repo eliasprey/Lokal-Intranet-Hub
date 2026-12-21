@@ -641,6 +641,8 @@ PARQET_ZEITRAEUME = ('1d', '1w', '1m', '3m', 'ytd', '1y', '3y', '5y', 'max')
 PARQET_SEK = 50                          # so lange gilt ein abgerufener Stand (je Zeitraum, für alle Geräte)
 PORTFOLIOS_SEK = 600                     # so lange gilt die Liste der freigegebenen Portfolios
 CLIENT_ID = re.compile(r'[A-Za-z0-9._~-]{8,100}')
+# Parqet liegt hinter Cloudflare, das den Standard-User-Agent von Python (Python-urllib) mit 403 abweist (Fehler 1010)
+PARQET_KOPF = {'User-Agent': 'intranet-server/1.0', 'Accept': 'application/json'}
 ART_NAMEN = {'cash': 'Konto', 'custom': 'Eigene Anlage', 'insurance': 'Versicherung', 'p2p': 'P2P-Kredit',
              'real_estate': 'Immobilie', 'commodity': 'Rohstoff'}
 pq = {'access': None, 'ablauf': 0.0, 'states': {}, 'cache': {}, 'portfolios': (0.0, None)}
@@ -690,16 +692,24 @@ def pq_antwort_lesen(e):
     return d if isinstance(d, dict) else {}
 
 
+def pq_fehlertext(d, status):
+    """Grund aus einer Fehlerantwort: OAuth (error_description), Parqet (message) oder Cloudflare (title)"""
+    for feld in ('error_description', 'error', 'message', 'title'):
+        if isinstance(d.get(feld), str) and d[feld]:
+            return f'Parqet antwortet {status}: {d[feld]}'
+    return f'Parqet antwortet {status}'
+
+
 def pq_token(werte):
     """Zugang holen (Code einlösen oder erneuern). Nur mit gehaltener pq_sperre aufrufen."""
     anfrage = urllib.request.Request(f'{PARQET}/oauth2/token', urllib.parse.urlencode(werte).encode(),
-                                     {'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json'})
+                                     {**PARQET_KOPF, 'Content-Type': 'application/x-www-form-urlencoded'})
     try:
         with urllib.request.urlopen(anfrage, timeout=20) as r:
             d = json.load(r)
     except urllib.error.HTTPError as e:
         d = pq_antwort_lesen(e)
-        raise ParqetFehler(e.code, d.get('error_description') or d.get('error') or d.get('message') or f'Parqet antwortet {e.code}')
+        raise ParqetFehler(e.code, pq_fehlertext(d, e.code))
     if not isinstance(d, dict) or not d.get('access_token'):
         raise ParqetFehler(502, 'Parqet hat keinen Zugang geschickt')
     gueltig = float(d.get('expires_in') or 3600)
@@ -773,7 +783,7 @@ def pq_access():
 
 def pq_api(methode, pfad, body=None):
     for versuch in (1, 2):
-        kopf = {'Authorization': f'Bearer {pq_access()}', 'Accept': 'application/json'}
+        kopf = {**PARQET_KOPF, 'Authorization': f'Bearer {pq_access()}'}
         if body is not None:
             kopf['Content-Type'] = 'application/json'
         anfrage = urllib.request.Request(PARQET + pfad, method=methode, headers=kopf,
@@ -789,12 +799,12 @@ def pq_api(methode, pfad, body=None):
             d = pq_antwort_lesen(e)
             if e.code == 403 and d.get('code') == 'account_unavailable':
                 text = 'Parqet hat das Konto gerade gesperrt – die Verbindung bleibt bestehen, später geht es wieder.'
-            elif e.code == 403:
+            elif e.code == 403 and d.get('code') == 'insufficient_permissions':
                 text = 'Parqet verweigert den Zugriff – beim Verbinden die Portfolios freigeben (neu verbinden).'
             elif e.code == 429:
                 text = 'Zu viele Anfragen an Parqet – gleich geht es weiter.'
             else:
-                text = d.get('message') if isinstance(d.get('message'), str) else f'Parqet antwortet {e.code}'
+                text = pq_fehlertext(d, e.code)
             raise ParqetFehler(e.code, text)
 
 
