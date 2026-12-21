@@ -6,22 +6,20 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0a0f1a">
+<meta name="theme-color" content="#101413">
 <title>Zuhause</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600;8..60,700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 <script src="js/aufloesung.js"></script>     <!-- Auflösung dieses Geräts: vor dem ersten Zeichnen anwenden -->
-<script>  /* Seitenleiste eingeklappt? (leiste.js) – schon vor dem ersten Zeichnen, damit nichts springt */
-  try { if (localStorage.getItem('intranet.leiste.v1') === 'zu') document.documentElement.classList.add('leiste-zu'); } catch (e) {}
+<script>  /* Seitenleiste ausgeklappt? (leiste.js) – schon vor dem ersten Zeichnen, damit nichts springt */
+  try { if (localStorage.getItem('intranet.leiste.v2') === 'auf') document.documentElement.classList.add('leiste-auf'); } catch (e) {}
 </script>
 </head>
 <body>
 
 <div class="app">
 
-  <!-- Seitenleiste: Logo, Menü (= die fünf Seiten), unten Version und Einstellungen -->
+  <!-- Seitenleiste: schmal nur mit Symbolen; ausgeklappt (ab 1400 px) mit Logo und Namen.
+       Menü (= die fünf Seiten), unten Ausklappen, Version und Einstellungen -->
   <aside class="leiste">
     <div class="logo">
       <div><b id="hubName">Intranet</b><small>Zuhause</small></div>
@@ -49,9 +47,9 @@
       </button>
     </nav>
     <div class="leiste-unten">
-    <button class="einklappen-btn" id="einklappenBtn" title="Seitenleiste einklappen" aria-label="Seitenleiste einklappen" aria-expanded="true">   <!-- leiste.js -->
+    <button class="einklappen-btn" id="einklappenBtn" title="Seitenleiste ausklappen" aria-label="Seitenleiste ausklappen" aria-expanded="false">   <!-- leiste.js -->
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m16 10-2 2 2 2"/></svg>
-      <span>Einklappen</span>
+      <span>Ausklappen</span>
     </button>
     <small class="app-version" id="appVersion" hidden></small>   <!-- aktualisierung.js -->
     <button class="einstellungen-btn" id="einstellungenBtn" title="Einstellungen">
@@ -93,22 +91,22 @@
     <main class="ansicht">
       <div class="seiten" id="seiten">
 
-        <!-- Finanzen: links Summe und Diagramm (Gesamt, das gewählte Asset oder Wertpapier der Watchlist), rechts die Reiter Hinzufügen, Assets und Watchlist (finanzen.js) -->
+        <!-- Finanzen: das Depot aus Parqet – links Gesamtwert, Gewinn und Verlauf, rechts die Positionen bzw. „Mit Parqet verbinden“ (finanzen.js) -->
         <section class="seite fin" aria-label="Finanzen">
           <div class="fin-links">
             <section class="karte depot-summe">
               <div class="karte-kopf"><h3 id="depotTitel">Mein Depot</h3><small id="depotStand"></small>
                 <button class="fin-schloss" id="finSchloss" hidden></button></div>
               <div class="ds-zahlen" id="depotZahlen">
-                <div><small id="dsWertText">Gesamtwert</small><b id="depotWert">–</b></div>
+                <div><small>Gesamtwert</small><b id="depotWert">–</b></div>
                 <div><small id="dsGewinnText">Gewinn / Verlust seit Kauf</small><b id="depotGewinn">–</b><span id="depotGewinnProz"></span></div>
               </div>
             </section>
             <section class="karte chart-karte">
               <div class="chart-kopf">
-                <div class="chart-titel"><h3 id="chartTitel">Gesamtes Depot</h3><small id="chartAenderung"></small></div>
+                <div class="chart-titel"><h3>Wert des Depots</h3><small id="chartAenderung"></small></div>
                 <div class="zeitraeume" id="zeitraeume">
-                  <button data-zeitraum="1t">Intraday</button><button data-zeitraum="1w">1W</button><button data-zeitraum="1m">1M</button><button data-zeitraum="3m">3M</button><button data-zeitraum="1j">1J</button><button data-zeitraum="3j">3J</button><button data-zeitraum="5j">5J</button><button data-zeitraum="max">MAX</button>
+                  <button data-zeitraum="1d">1T</button><button data-zeitraum="1w">1W</button><button data-zeitraum="1m">1M</button><button data-zeitraum="3m">3M</button><button data-zeitraum="ytd">YTD</button><button data-zeitraum="1y">1J</button><button data-zeitraum="3y">3J</button><button data-zeitraum="5y">5J</button><button data-zeitraum="max">MAX</button>
                 </div>
               </div>
               <div class="chart" id="chart"></div>
@@ -116,42 +114,28 @@
           </div>
 
           <section class="karte fin-rechts">
-            <div class="tabs fin-tabs">
-              <button id="finTabNeu"><span id="finTitel">Hinzufügen</span></button>
-              <button id="finTabAssets">Assets <small id="depotAnzahl"></small></button>
-              <button id="finTabWatch">Watchlist <small id="watchAnzahl"></small></button>
-            </div>
-            <div class="fin-reiter" id="finAssets">
-              <div class="depot-liste" id="depotListe"></div>
-            </div>
-            <div class="fin-reiter" id="finWatch" hidden>
-              <div class="depot-liste" id="watchListe"></div>
-            </div>
-            <div class="fin-reiter" id="finNeu" hidden>
-              <form class="suche" id="finSuche" role="search">
-                <svg class="lupe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-                <input type="search" id="finSuchText" placeholder="Aktie, ETF, Fonds, Krypto oder ISIN …" autocomplete="off" aria-label="Wertpapier oder Krypto suchen">
-                <button type="submit" class="los">Suchen</button>
+            <div class="karte-kopf"><h3><span id="finRechtsTitel">Positionen</span> <small id="depotAnzahl"></small></h3>
+              <button id="pqTrennen" hidden title="Verbindung zu Parqet trennen">Trennen</button></div>
+            <div class="depot-liste" id="depotListe"></div>
+            <!-- Noch nicht verbunden: Integration im Parqet Developer Hub anlegen, Client-ID eintragen, anmelden -->
+            <div class="pq-einrichten" id="pqEinrichten" hidden>
+              <p class="pq-hinweis" id="pqHinweis"></p>
+              <form class="pq-form" id="pqForm">
+                <ol class="pq-schritte">
+                  <li>Im <a href="https://developer.parqet.com/console/integrations" target="_blank" rel="noopener">Parqet Developer Hub</a>
+                    unter „Integrations“ eine neue Integration anlegen – Berechtigung <b>read</b> genügt.</li>
+                  <li><label for="pqRueck">Dort als Redirect-URL eintragen:</label>
+                    <input type="text" id="pqRueck" autocomplete="off" spellcheck="false"></li>
+                  <li><label for="pqClient">Client-ID der Integration hier eintragen:</label>
+                    <input type="text" id="pqClient" autocomplete="off" spellcheck="false" placeholder="z. B. 01234567-89ab-7000-8000-000000000000"></li>
+                </ol>
+                <p class="fin-fehler" id="pqFehler"></p>
+                <button type="submit" class="primary" id="pqVerbinden">Mit Parqet verbinden</button>
               </form>
-              <div class="fin-treffer" id="finTreffer"></div>
-              <form class="fin-form" id="finForm" hidden>
-                <div class="fin-gewaehlt">
-                  <b id="finName"></b>
-                  <small id="finInfo"></small>
-                  <div class="fin-kurs" id="finKurs"></div>
-                </div>
-                <label>Stückzahl <small>(bis 8 Nachkommastellen)</small>
-                  <input type="text" id="finMenge" inputmode="decimal" placeholder="z. B. 0,12345678" autocomplete="off">
-                </label>
-                <label>Einkaufskurs pro Stück in € <small>(optional, für Gewinn/Verlust)</small>
-                  <input type="text" id="finEinkauf" inputmode="decimal" placeholder="z. B. 320,09" autocomplete="off">
-                </label>
-                <p class="fin-fehler" id="finFehler"></p>
-                <div class="fin-knoepfe">
-                  <button type="button" id="finAbbrechen">Abbrechen</button>
-                  <button type="button" id="finZurWatch">Auf die Watchlist</button>
-                  <button type="submit" class="primary" id="finOk">Zum Depot hinzufügen</button>
-                </div>
+              <!-- Nur wenn die Redirect-URL nicht auf diesen Server zeigt: Adresse nach der Anmeldung einfügen -->
+              <form class="sp-code pq-code" id="pqCodeForm" hidden>
+                <input type="text" id="pqCode" placeholder="Adresse nach der Anmeldung hier einfügen …" autocomplete="off" spellcheck="false" aria-label="Adresse nach der Anmeldung">
+                <button type="submit">Übernehmen</button>
               </form>
             </div>
           </section>
@@ -200,31 +184,34 @@
           </div>
 
           <div class="dash-mitte">
-            <!-- Das Haus (Tag/Nacht) vor gezeichneter Landschaft mit dem aktuellen Wetter (zuhause.js):
-                 hinten Himmel und Landschaft, dann das Haus, vorne Regen, Schnee, Nebel, Blitz -->
-            <section class="karte zuhause" id="zuhause">
-              <canvas id="szeneHinten" aria-hidden="true"></canvas>
-              <img class="haus" id="hausTag" alt="" draggable="false">
-              <img class="haus" id="hausNacht" alt="" draggable="false">
-              <canvas id="szeneVorne" aria-hidden="true"></canvas>
+            <!-- Bild „Mein Zuhause“ (zuhause.js): das Haus steht frei auf dem Hintergrund. Dahinter der Himmel (SVG, so groß
+                 wie das Bild): oben rechts das aktuelle Wetter, bewegt – und Rauch aus dem Kamin, wenn es kalt ist. -->
+            <section class="zuhause" id="zuhause" aria-label="Mein Zuhause">
+              <div class="haus-flaeche">
+                <div class="haus-buehne" id="hausBuehne">
+                  <svg class="himmel" id="himmel" aria-hidden="true"></svg>
+                  <img class="haus" id="haus" alt="" draggable="false">
+                </div>
+              </div>
               <div class="zuhause-kopf">
                 <!-- Uhrzeit oben links im Bild: jede Ziffer rollt beim Wechsel (uhr.js) -->
                 <div class="uhr-zeit" aria-label="Uhrzeit"><b id="time"></b><span id="sek"></span></div>
                 <small id="zuhauseOrt"></small>
               </div>
-              <div class="zuhause-chips"><span class="chip jz" id="chipJahreszeit"></span><span class="chip" id="chipTageszeit"></span></div>
-              <div class="zuhause-sonne">
-                <span class="chip" title="Sonnenaufgang">
+              <div class="zuhause-chips">
+                <span class="chip jz" id="chipJahreszeit"></span><span class="chip" id="chipTageszeit"></span>
+                <!-- Sonnenauf- und -untergang (sonne.js) -->
+                <span class="chip sonne-chip" title="Sonnenaufgang">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19h18M7 19a5 5 0 0 1 10 0"/><path d="M12 11V4M9 7l3-3 3 3"/></svg>
                   <span id="aufgang">–</span>
                 </span>
-                <span class="chip" title="Sonnenuntergang">
+                <span class="chip sonne-chip" title="Sonnenuntergang">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19h18M7 19a5 5 0 0 1 10 0"/><path d="M12 4v7M9 8l3 3 3-3"/></svg>
                   <span id="untergang">–</span>
                 </span>
               </div>
             </section>
-            <section class="karte spotify" id="spotify">
+            <section class="karte spotify leer" id="spotify">
               <div class="karte-kopf"><h3>Spotify</h3><button id="spAbmelden" hidden>Abmelden</button></div>
               <div id="spLogin">
                 <p class="sp-hinweis" id="spHinweis"></p>
@@ -237,16 +224,23 @@
                 </div>
               </div>
               <div id="spPlayer" hidden>
-                <!-- Oben: Cover über die ganze Höhe, rechts Titel und die laufende Playlist bzw. das Album
-                     (antippen = ab hier abspielen), sonst die Warteschlange -->
+                <!-- Oben: Cover über die ganze Höhe, rechts die laufende Playlist bzw. das Album (antippen = ab hier
+                     abspielen), sonst die Warteschlange. Läuft nichts, steht dort nur die Note. -->
                 <div class="sp-oben">
                   <img class="sp-cover" id="spCover" alt="">
-                  <div class="sp-rechts">
-                    <div class="sp-titel"><b id="spSong"></b><small id="spKuenstler"></small></div>
-                    <div class="sp-playlist">
-                      <div class="sp-playlist-kopf"><b id="spListeName"></b><small id="spListeInfo"></small></div>
-                      <div class="sp-playlist-liste" id="spPlaylist"></div>
-                    </div>
+                  <div class="sp-playlist-liste" id="spPlaylist"></div>
+                  <span class="sp-note" aria-hidden="true">♫</span>
+                </div>
+                <div class="sp-mitte">
+                  <div class="sp-titel"><b id="spSong"></b><small id="spKuenstler"></small></div>
+                  <div class="sp-steuer">
+                    <button id="spZurueck" aria-label="Vorheriges Lied" title="Vorheriges Lied">
+                      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+                    </button>
+                    <button class="sp-play" id="spPlay" aria-label="Abspielen" title="Abspielen"></button>
+                    <button id="spWeiter" aria-label="Nächstes Lied" title="Nächstes Lied">
+                      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+                    </button>
                   </div>
                 </div>
                 <div class="sp-zeit">
@@ -254,23 +248,16 @@
                   <input type="range" id="spFortschritt" min="0" max="1000" value="0" aria-label="Position im Lied">
                   <span id="spDauer">0:00</span>
                 </div>
-                <div class="sp-knoepfe">
-                  <button id="spZurueck" aria-label="Vorheriges Lied" title="Vorheriges Lied">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
-                  </button>
-                  <button class="sp-play" id="spPlay" aria-label="Abspielen" title="Abspielen"></button>
-                  <button id="spWeiter" aria-label="Nächstes Lied" title="Nächstes Lied">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
-                  </button>
-                  <div class="sp-unten">
-                    <select id="spGeraet" aria-label="Wiedergabegerät"></select>
-                    <input type="range" id="spLaut" min="0" max="100" value="50" aria-label="Lautstärke" title="Lautstärke">
-                  </div>
+                <div class="sp-unten">
+                  <select id="spGeraet" aria-label="Wiedergabegerät"></select>
+                  <input type="range" id="spLaut" min="0" max="100" value="50" aria-label="Lautstärke" title="Lautstärke">
                   <button class="sp-musik" id="spMusikBtn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
                     Musik
                   </button>
                 </div>
+                <!-- Laufende Playlist bzw. Album: Name · Art · Anzahl Titel -->
+                <div class="sp-kontext"><b id="spListeName"></b> <small id="spListeInfo"></small></div>
               </div>
               <div class="sp-meldung" id="spMeldung"></div>
             </section>
@@ -391,7 +378,7 @@
 
   <!-- Reiter 3: Name oben links -->
   <form class="es-reiter formular" data-reiter="hub" id="esHubForm" hidden>
-    <label>Name des Intranets <small>steht oben links in der Seitenleiste und im Browser-Tab</small>
+    <label>Name des Intranets <small>steht oben in der ausgeklappten Seitenleiste und im Browser-Tab</small>
       <input type="text" id="esHub" maxlength="40" autocomplete="off" placeholder="z. B. Familie Muster">
     </label>
     <p class="formular-fehler" id="esHubMeldung"></p>

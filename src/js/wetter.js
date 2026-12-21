@@ -11,36 +11,28 @@ const WETTER_TEXT = { 'clear-day': 'Sonnig', 'clear-night': 'Klar', 'partly-clou
   'partly-cloudy-night': 'Teils bewölkt', cloudy: 'Bewölkt', fog: 'Nebel', wind: 'Windig', rain: 'Regen',
   sleet: 'Schneeregen', snow: 'Schnee', hail: 'Hagel', thunderstorm: 'Gewitter' };
 
-/* Symbole farbig ausgefüllt (24 × 24) */
-const W_FARBE = { sonne: '#fbbf24', mond: '#fde68a', wolke: '#e2e8f0', wolkeHinten: '#94a3b8', regenwolke: '#a3b1c6',
-  tropfen: '#38bdf8', schnee: '#f8fafc', hagel: '#bae6fd', blitz: '#facc15', nebel: '#94a3b8', wind: '#7dd3fc' };
-const W_WOLKE = 'M7.5 18.5h9.5a4 4 0 0 0 0-8h-.3A5.5 5.5 0 0 0 6 11.5a3.5 3.5 0 0 0 1.5 7z';
-const wolke = (farbe, transform = '') => `<path d="${W_WOLKE}" fill="${farbe}"${transform && ` transform="${transform}"`}/>`;
-const W_SONNE = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${W_FARBE.sonne}"/><path fill="none" stroke="${W_FARBE.sonne}" stroke-width="${r * .45}" d="`
-  + [0, 45, 90, 135, 180, 225, 270, 315].map(w => {
-    const c = Math.cos(w * Math.PI / 180), s = Math.sin(w * Math.PI / 180);
-    return `M${x + c * r * 1.55} ${y + s * r * 1.55}L${x + c * r * 2.1} ${y + s * r * 2.1}`;
-  }).join('') + '"/>';
-const W_MOND = (x, y, r) => `<path fill="${W_FARBE.mond}" d="M${x + r} ${y + r * .35}A${r} ${r} 0 1 1 ${x - r * .35} ${y - r}A${r * .8} ${r * .8} 0 0 0 ${x + r} ${y + r * .35}z"/>`;
-const W_OBEN = wolke(W_FARBE.regenwolke, 'translate(0 -3)');      // Wolke etwas höher, darunter Regen/Schnee
-const tropfen = (x, y) => `<path fill="${W_FARBE.tropfen}" d="M${x} ${y - 2}s1.4 1.6 1.4 2.7a1.4 1.4 0 0 1-2.8 0c0-1.1 1.4-2.7 1.4-2.7z"/>`;
-const kugel = (x, y, r, farbe) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${farbe}"/>`;
+/* Symbole als Linien (24 × 24) in der Schriftfarbe – in Kacheln, Begrüßung und Vorschau limettengrün (style.css).
+   Formen in Anlehnung an Lucide (lucide.dev, ISC-Lizenz). Punkte (Schnee, Hagel) sind Linien der Länge 0 mit runden Enden. */
+const W_WOLKE = 'M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z';
+const W_WOLKE_OBEN = 'M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.24';       // unten offen: darunter Regen, Schnee …
+const punkte = d => `<path stroke-width="2.6" d="${d}"/>`;
 const W_SYMBOL = {
-  'clear-day': W_SONNE(12, 12, 4.5),
-  'clear-night': W_MOND(12, 12, 7.5),
-  'partly-cloudy-day': W_SONNE(8, 8, 2.8) + wolke(W_FARBE.wolke, 'translate(3 3) scale(.85)'),
-  'partly-cloudy-night': W_MOND(8.5, 8, 4.5) + wolke(W_FARBE.wolke, 'translate(3 3) scale(.85)'),
-  cloudy: wolke(W_FARBE.wolkeHinten, 'translate(7 -1.5) scale(.7)') + wolke(W_FARBE.wolke, 'translate(-1 1)'),
-  fog: W_OBEN + `<path fill="none" stroke="${W_FARBE.nebel}" stroke-width="1.8" d="M5 18.5h14M7 21.5h10"/>`,
-  wind: `<path fill="none" stroke="${W_FARBE.wind}" stroke-width="2" d="M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/>`,
-  rain: W_OBEN + tropfen(8, 19.5) + tropfen(12, 21) + tropfen(16, 19.5),
-  sleet: W_OBEN + tropfen(8, 19.5) + kugel(12, 20.5, 1.3, W_FARBE.schnee) + tropfen(16, 19.5),
-  snow: W_OBEN + kugel(8, 19.5, 1.3, W_FARBE.schnee) + kugel(12, 21, 1.3, W_FARBE.schnee) + kugel(16, 19.5, 1.3, W_FARBE.schnee),
-  hail: W_OBEN + kugel(8, 19.5, 1.5, W_FARBE.hagel) + kugel(12, 21, 1.5, W_FARBE.hagel) + kugel(16, 19.5, 1.5, W_FARBE.hagel),
-  thunderstorm: W_OBEN + `<path fill="${W_FARBE.blitz}" d="M13 14l-3.8 5.3h3.1L11 23.5l4.8-6.3h-3.1L14.4 14z"/>`,
+  'clear-day': '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  'clear-night': '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  'partly-cloudy-day': '<path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41M15.95 12.65a4 4 0 0 0-5.93-4.13"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
+  'partly-cloudy-night': '<path d="M13 16a3 3 0 1 1 0 6H7a5 5 0 1 1 4.9-6Z"/><path d="M10.1 9A6 6 0 0 1 16 4a4.24 4.24 0 0 0 6 6 6 6 0 0 1-3 5.2"/>',
+  cloudy: `<path d="${W_WOLKE}"/>`,
+  fog: `<path d="${W_WOLKE_OBEN}"/><path d="M16 17H7M17 21H9"/>`,
+  wind: '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2M9.6 4.6A2 2 0 1 1 11 8H2M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+  rain: `<path d="${W_WOLKE_OBEN}"/><path d="M16 14v6M8 14v6M12 16v6"/>`,
+  sleet: `<path d="${W_WOLKE_OBEN}"/><path d="M8 14v5M16 14v5"/>` + punkte('M12 16h.01M12 21h.01'),
+  snow: `<path d="${W_WOLKE_OBEN}"/>` + punkte('M8 15h.01M8 19.5h.01M12 17h.01M12 21.5h.01M16 15h.01M16 19.5h.01'),
+  hail: `<path d="${W_WOLKE_OBEN}"/><path d="M16 14v2M8 14v2M12 16v2"/>` + punkte('M16 20h.01M8 20h.01M12 22h.01'),
+  thunderstorm: '<path d="M6 16.33A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.97"/><path d="m13 12-3 5h4l-3 5"/>',
 };
 const TROPFEN = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>';
-const wetterSvg = icon => `<svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">${W_SYMBOL[icon] || W_SYMBOL.cloudy}</svg>`;
+const wetterSvg = icon => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+  + `${W_SYMBOL[icon] || W_SYMBOL.cloudy}</svg>`;
 
 /* ================= Daten holen und aufbereiten ================= */
 const stunde = zeitstempel => Number(zeitstempel.slice(11, 13));   // Zeitstempel kommen in Ortszeit (tz=Europe/Berlin)

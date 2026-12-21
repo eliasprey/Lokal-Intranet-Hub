@@ -90,6 +90,7 @@ async function spAktualisieren() {
 }
 function spZeigen() {
   const s = spStatus, it = s?.item;
+  $('spotify').classList.toggle('leer', !it);      // läuft nichts: statt Cover und Liste nur die Note (style.css)
   $('spSong').textContent = it ? it.name : 'Gerade läuft nichts';
   $('spKuenstler').textContent = !it ? 'Über „Musik“ ein Lied auswählen'
     : (it.artists || []).map(a => a.name).join(', ') || it.show?.name || '';
@@ -161,7 +162,7 @@ async function spKontextLaden() {
 function spListeZeigen() {
   const box = $('spPlaylist'), k = spKontext;
   $('spListeName').textContent = k?.name || 'Playlist';
-  $('spListeInfo').textContent = k ? `${k.art} · ${k.titel.length} Titel` : '';
+  $('spListeInfo').textContent = k ? `${k.art} · ${k.titel.length} Titel` : !spStatus?.item ? 'Gerade läuft nichts.' : '';
   box.replaceChildren();
   spMarkiert = null;
   if (!k?.titel.length) {

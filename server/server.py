@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Lokal-Intranet-Hub: liefert die Seite (Ordner src/) aus und speichert Termine, Urlaube, Notizen und das Depot
-in einer SQLite-Datenbank, damit jedes Gerät dieselben Daten sieht. Braucht nur Python 3 (keine Zusatzpakete).
+"""Lokal-Intranet-Hub: liefert die Seite (Ordner src/) aus und speichert Termine, Urlaube, Notizen und Shortcuts
+in einer SQLite-Datenbank, damit jedes Gerät dieselben Daten sieht. Das Depot kommt aus Parqet (Parqet Connect API).
+Braucht nur Python 3 (keine Zusatzpakete).
 
 Starten:  python3 server/server.py            → http://127.0.0.1:8080
 Einstellungen über Umgebungsvariablen (im Docker-Image schon gesetzt):
@@ -15,7 +16,7 @@ Einstellungen über Umgebungsvariablen (im Docker-Image schon gesetzt):
   UPDATE_MINUTEN     so oft nach Updates sehen (Standard 15, 0 = aus) – in der Seite unter Einstellungen änderbar
   GITHUB_API         Adresse der GitHub-API (Standard https://api.github.com; zum Testen änderbar)
   SPOTIFY_ACCOUNTS, SPOTIFY_API  Adressen von Spotify (nur zum Testen ändern)
-  KURS_API           Adresse von Yahoo Finance (Standard https://query1.finance.yahoo.com; nur zum Testen ändern)
+  PARQET_CONNECT     Adresse der Parqet Connect API (Standard https://connect.parqet.com; nur zum Testen ändern)
   ZEITZONE           Zeitzone für die Uhrzeiten der Google-Termine (Standard Europe/Berlin)
   APP_VERSION        Commit, aus dem der laufende Code stammt (setzt das Docker-Image bzw. das Update)
   APP_DATUM          Zeitpunkt dieses Commits (ISO 8601) – daraus wird die angezeigte Version v<Jahr>.<Monat>.<Tag>;
@@ -26,9 +27,9 @@ prüft sie und startet sich mit dem neuen Code neu. Die Seiten im Browser merken
 
 Schnittstelle:
   GET  /api/daten[?warten=1] → { version, termine: { 'JJJJ-MM-TT': [{ id, zeit, text }] }, urlaube: [...], notizen,
-                              depot: [{ id, symbol, name, art, boerse, menge, einkauf }], watchlist: [{ id, symbol, name, art, boerse }],
                               profil: { name, hub, ort: { name, info, lat, lon, bundesland } | null }, shortcuts: [{ id, name, url }],
-                              sicherheit: { pin, gesperrt, finanzen, finanzenStellen } }
+                              sicherheit: { pin, gesperrt, finanzen, finanzenStellen },
+                              parqet: { verbunden, fehler, clientId, rueckSprung } }
                             Mit "If-None-Match" kommt 304 zurück, solange sich nichts geändert hat.
   POST /api/aenderungen   ← [{ op, ... }, ...] – alle Änderungen eines Geräts, der Reihe nach (siehe aendern()).
                           → { version, abgelehnt: [...] } – ungültige Änderungen werden übersprungen.
@@ -40,14 +41,15 @@ Schnittstelle:
                                      | 'finanzen-an' | 'finanzen-aus' | 'finanzen-pruefen', pin, neu, finanzPin }
                           → { pin, gesperrt, finanzen, finanzenStellen } – PIN der Einstellungen, Sperre der Konfiguration und
                             PIN der Finanzen samt seiner Länge (Einstellungen → Sicherheit)
-  GET  /api/finanzen/suche?q=…           → [{ symbol, name, art, boerse }] – Aktien, ETFs und Fonds (Yahoo Finance)
-  GET  /api/finanzen/kurse?symbole=A,B   → { A: { kurs, zeit, waehrung, name, ref: { tag, woche, monat, jahr, ytd },
-                                                eur: { kurs, ref } } | { fehler } } – ref = Schlusskurs zu Beginn des Zeitraums
-  GET  /api/finanzen/live?symbole=A,B    → { A: { kurs, zeit, eur } | { fehler } } – aktueller Kurs (alle paar Sekunden abfragbar),
-                                           eur = Wechselkurs in Euro
-  GET  /api/finanzen/verlauf?symbole=A,B&zeitraum=1t|1w|1m|3m|1j|3j|5j|max
-                                         → { A: { waehrung, punkte: [[zeit, kurs]], eur: [[zeit, kurs]] } | { fehler } }
-                                           – Kursverlauf fürs Diagramm, eur = Wechselkurs im selben Zeitraum (fehlt bei Euro)
+  GET  /api/parqet/depot?zeitraum=1d|1w|1m|3m|ytd|1y|3y|5y|max
+                          → { stand, portfolios: [name], summe: { wertStart, wertEnde, kursgewinn, realisiert, dividenden,
+                              gebuehren, steuern, ttwror, xirr }, verlauf: [[zeit, wert, kapital, performance]],
+                              positionen: [{ id, name, art, kennung, portfolio, stueck, kaufKurs, kaufWert, kurs, waehrung,
+                              kursZeit, startKurs, wert }] } – Depot aus Parqet, Beträge in Euro (siehe pq_aufbereiten())
+  POST /api/parqet/verbinden        ← { clientId, rueckSprung } → { url } – Adresse der Anmeldung bei Parqet
+  GET  /parqet/callback?code=…&state=…   Rücksprung von Parqet nach der Anmeldung (als Redirect-URL eintragen)
+  POST /api/parqet/code             ← { adresse } – dasselbe von Hand: Adresse, auf die Parqet weitergeleitet hat
+  POST /api/parqet/trennen
   GET  /api/google?von=JJJJ-MM-TT&bis=JJJJ-MM-TT → { kalender: [{ id, name, fehler }], termine: { 'JJJJ-MM-TT': [{ zeit, text, von?, bis? }] } }
                                            – Termine der verbundenen Google Kalender (höchstens 400 Tage)
   POST /api/google/kalender         ← { adresse } – Google Kalender über seine geheime iCal-Adresse verbinden
@@ -100,7 +102,7 @@ UPDATE_REPO = os.environ.get('UPDATE_REPO', '').strip().strip('/')
 UPDATE_ZWEIG = os.environ.get('UPDATE_ZWEIG') or 'main'
 UPDATE_MINUTEN = float(os.environ.get('UPDATE_MINUTEN') or 15)
 GITHUB_API = (os.environ.get('GITHUB_API') or 'https://api.github.com').rstrip('/')
-KURS_API = (os.environ.get('KURS_API') or 'https://query1.finance.yahoo.com').rstrip('/')
+PARQET = (os.environ.get('PARQET_CONNECT') or 'https://connect.parqet.com').rstrip('/')
 
 # ================= Datenbank =================
 DATENBANK.parent.mkdir(parents=True, exist_ok=True)
@@ -109,14 +111,8 @@ db.execute('PRAGMA journal_mode=WAL')
 db.executescript('''
   CREATE TABLE IF NOT EXISTS termine (id TEXT PRIMARY KEY, datum TEXT NOT NULL, zeit TEXT NOT NULL DEFAULT '', text TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS urlaube (id TEXT PRIMARY KEY, text TEXT NOT NULL, von TEXT NOT NULL, bis TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS werte   (name TEXT PRIMARY KEY, wert TEXT NOT NULL);   -- 'notizen', 'version'
-  -- Depot: menge und einkauf (Einkaufskurs pro Stück in Euro) als Text, damit Nachkommastellen genau bleiben; einkauf '' = nicht angegeben
-  CREATE TABLE IF NOT EXISTS depot   (id TEXT PRIMARY KEY, symbol TEXT NOT NULL, name TEXT NOT NULL, art TEXT NOT NULL,
-                                      boerse TEXT NOT NULL, menge TEXT NOT NULL, einkauf TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS werte   (name TEXT PRIMARY KEY, wert TEXT NOT NULL);   -- 'notizen', 'version', 'parqet' …
   CREATE TABLE IF NOT EXISTS shortcuts (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL);
-  -- Watchlist: Wertpapiere, die man nur beobachtet (ohne Stückzahl); von dort lassen sie sich ins Depot übernehmen
-  CREATE TABLE IF NOT EXISTS watchlist (id TEXT PRIMARY KEY, symbol TEXT NOT NULL, name TEXT NOT NULL, art TEXT NOT NULL,
-                                        boerse TEXT NOT NULL);
 ''')
 sperre = threading.Lock()                # eine Verbindung für alle Anfragen, immer nur eine gleichzeitig
 
@@ -156,13 +152,12 @@ def alles():
     for id_, datum, zeit, text in db.execute('SELECT id, datum, zeit, text FROM termine ORDER BY rowid'):
         termine.setdefault(datum, []).append({'id': id_, 'zeit': zeit, 'text': text})
     urlaube = [{'id': i, 'text': t, 'von': v, 'bis': b} for i, t, v, b in db.execute('SELECT id, text, von, bis FROM urlaube ORDER BY rowid')]
-    depot = [dict(zip(('id', 'symbol', 'name', 'art', 'boerse', 'menge', 'einkauf'), z))
-             for z in db.execute('SELECT id, symbol, name, art, boerse, menge, einkauf FROM depot ORDER BY rowid')]
-    watchlist = [dict(zip(('id', 'symbol', 'name', 'art', 'boerse'), z))
-                 for z in db.execute('SELECT id, symbol, name, art, boerse FROM watchlist ORDER BY rowid')]
     shortcuts = [{'id': i, 'name': n, 'url': u} for i, n, u in db.execute('SELECT id, name, url FROM shortcuts ORDER BY rowid')]
-    return {'version': version(), 'termine': termine, 'urlaube': urlaube, 'notizen': wert('notizen'), 'depot': depot,
-            'watchlist': watchlist, 'profil': profil(), 'shortcuts': shortcuts, 'sicherheit': sicherheit()}
+    k = pq_konfig()                      # ohne den Refresh-Token – der bleibt auf dem Server
+    parqet = {'verbunden': bool(k.get('verbunden')), 'fehler': k.get('fehler') or '', 'clientId': k.get('client') or '',
+              'rueckSprung': k.get('rueckSprung') or ''}
+    return {'version': version(), 'termine': termine, 'urlaube': urlaube, 'notizen': wert('notizen'), 'profil': profil(),
+            'shortcuts': shortcuts, 'sicherheit': sicherheit(), 'parqet': parqet}
 
 
 # Persönliche Angaben (Einstellungen → Persönliche Angaben / Intranet-Name): Name für die Begrüßung, Name des Intranets
@@ -196,8 +191,9 @@ def ort_pruefen(o):
 # PIN: 5 Ziffern, ohne ihn öffnet sich das Fenster Einstellungen nicht. In der Datenbank liegt nur ein Hash mit Salz
 # (Wert 'pin'), der nie an die Geräte geht – geprüft wird hier. Nach 5 falschen Versuchen 5 Minuten Pause, damit
 # niemand alle 100 000 PINs durchprobiert.
-# Sperre (Wert 'konfig_gesperrt'): Auf den Seiten lässt sich nichts mehr einrichten – Depot, Shortcuts und die
-# Spotify-Anmeldung (Google Kalender wird in den Einstellungen verbunden, die der PIN schützt). Termine, Notizen und Musik bleiben bedienbar. Der Server lehnt solche Änderungen dann ab.
+# Sperre (Wert 'konfig_gesperrt'): Auf den Seiten lässt sich nichts mehr einrichten – die Parqet-Verbindung, Shortcuts
+# und die Spotify-Anmeldung (Google Kalender wird in den Einstellungen verbunden, die der PIN schützt). Termine, Notizen
+# und Musik bleiben bedienbar. Der Server lehnt solche Änderungen dann ab.
 # Finanzen sichern (Wert 'finanz_pin'): eigener PIN mit 6 bis 12 Ziffern, ebenfalls nur als Hash. Ist er gesetzt,
 # zeigen die Geräte Gesamtwert und Positionsgrößen verschwommen, bis jemand mit diesem PIN entsperrt
 # ('finanzen-pruefen' – braucht den PIN der Einstellungen nicht). Ausschalten geht nur mit beiden PINs.
@@ -210,7 +206,7 @@ PIN_VERSUCHE, PIN_PAUSE = 5, 300
 pin_fehler = []                          # Zeitpunkte der letzten falschen Eingaben (PIN der Einstellungen)
 fin_pin_fehler = []                      # dasselbe für den PIN der Finanzen
 AKTIONEN = ('pruefen', 'pin-an', 'pin-aus', 'sperren', 'entsperren', 'finanzen-an', 'finanzen-aus', 'finanzen-pruefen')
-KONFIGURATION = ('depot+', 'depot-', 'watch+', 'watch-', 'shortcut+', 'shortcut-')   # Änderungen, die die Sperre verhindert
+KONFIGURATION = ('shortcut+', 'shortcut-')   # Änderungen, die die Sperre verhindert (dazu Parqet und Spotify, siehe do_POST)
 
 
 class PinFalsch(Exception):
@@ -292,9 +288,6 @@ def sicherheit_aendern(a):
 # ================= Änderungen prüfen und speichern =================
 DATUM = re.compile(r'\d{4}-\d{2}-\d{2}')
 ZEIT = re.compile(r'(\d{2}:\d{2})?')
-SYMBOL = re.compile(r'[A-Za-z0-9.^=_-]{1,24}')
-MENGE = re.compile(r'\d{1,12}(\.\d{1,8})?')          # Stückzahl mit bis zu 8 Nachkommastellen (Kryptos)
-BETRAG = re.compile(r'(\d{1,10}(\.\d{1,8})?)?')       # Euro pro Stück, leer = nicht angegeben
 
 
 class Ungueltig(ValueError):
@@ -331,30 +324,6 @@ def aendern(a):
                    (text(a, 'id', 64), text(a, 'text', 200), von, max(von, bis)))
     elif op == 'urlaub-':
         db.execute('DELETE FROM urlaube WHERE id = ?', (text(a, 'id', 64),))
-    elif op == 'depot+':                  # Wertpapier hinzufügen oder ändern (gleiche id = ändern)
-        menge = text(a, 'menge', 24)
-        if not MENGE.fullmatch(menge) or float(menge) <= 0:
-            raise Ungueltig('menge muss größer als 0 sein, höchstens 8 Nachkommastellen')
-        einkauf = text(a, 'einkauf', 24)
-        if not BETRAG.fullmatch(einkauf):
-            raise Ungueltig('einkauf hat ein falsches Format')
-        symbol = text(a, 'symbol', 24)
-        if not SYMBOL.fullmatch(symbol):
-            raise Ungueltig('symbol hat ein falsches Format')
-        db.execute('''INSERT INTO depot (id, symbol, name, art, boerse, menge, einkauf) VALUES (?, ?, ?, ?, ?, ?, ?)
-                      ON CONFLICT(id) DO UPDATE SET menge = excluded.menge, einkauf = excluded.einkauf''',
-                   (text(a, 'id', 64), symbol, text(a, 'name', 200), text(a, 'art', 20), text(a, 'boerse', 60), menge, einkauf))
-    elif op == 'depot-':
-        db.execute('DELETE FROM depot WHERE id = ?', (text(a, 'id', 64),))
-    elif op == 'watch+':                  # Wertpapier auf die Watchlist (jedes Symbol nur einmal)
-        symbol = text(a, 'symbol', 24)
-        if not SYMBOL.fullmatch(symbol):
-            raise Ungueltig('symbol hat ein falsches Format')
-        if not db.execute('SELECT 1 FROM watchlist WHERE symbol = ?', (symbol,)).fetchone():
-            db.execute('INSERT OR IGNORE INTO watchlist (id, symbol, name, art, boerse) VALUES (?, ?, ?, ?, ?)',
-                       (text(a, 'id', 64), symbol, text(a, 'name', 200), text(a, 'art', 20), text(a, 'boerse', 60)))
-    elif op == 'watch-':
-        db.execute('DELETE FROM watchlist WHERE id = ?', (text(a, 'id', 64),))
     elif op == 'profil':                  # nur die mitgeschickten Felder ändern (letzte Änderung gewinnt)
         p = profil()
         if 'name' in a:
@@ -658,220 +627,254 @@ def sp_web(methode, pfad, body):
     return status, inhalt
 
 
-# ================= Finanzen: Suche und Kurse über Yahoo Finance =================
-# Yahoo Finance liefert ohne Anmeldung Suche, Kursverläufe und aktuelle Kurse. Der Browser darf dort nicht selbst fragen
-# (CORS), deshalb holt der Server die Daten und merkt sie sich – mehrere Geräte lösen so nur eine Abfrage aus:
-# den Verlauf (für Tag/Woche/Monat/Jahr) 10 Minuten, die aktuellen Kurse aller Wertpapiere zusammen 4 Sekunden.
-ARTEN = {'EQUITY': 'Aktie', 'ETF': 'ETF', 'MUTUALFUND': 'Fonds', 'CRYPTOCURRENCY': 'Krypto'}
-UNTEREINHEIT = {'GBp': ('GBP', 100), 'GBX': ('GBP', 100), 'ZAc': ('ZAR', 100), 'ILA': ('ILS', 100)}   # Kurse in Pence o. ä.
-KURS_SEK = 600
-LIVE_SEK = 4
-kurs_cache, kurs_sperre = {}, threading.Lock()
-live_cache, live_sperre = {}, threading.Lock()   # symbol → (Abrufzeit, { kurs, zeit } oder None = bei Yahoo unbekannt)
+# ================= Finanzen: das Depot aus Parqet (Parqet Connect API, nur lesen) =================
+# Käufe, Verkäufe und Dividenden pflegt man in Parqet (Broker-Import oder von Hand). Der Server meldet sich einmal per
+# OAuth 2 an (Authorization Code mit PKCE – ohne Client-Secret, nur mit der Client-ID einer eigenen Integration aus dem
+# Parqet Developer Hub) und merkt sich den Refresh-Token in der Datenbank (Wert 'parqet'); der geht nie an den Browser.
+# Danach holt er für alle Geräte zusammen Wert, Positionen und Verlauf der freigegebenen Portfolios (POST /performance) –
+# je Zeitraum höchstens einmal in PARQET_SEK Sekunden.
+# Rücksprung nach der Anmeldung: Am einfachsten auf diesen Server (http://<Adresse>/parqet/callback), dann geht alles von
+# selbst. Ist dort nur eine andere Adresse erlaubt (z. B. http://127.0.0.1:…), zeigt der Browser danach eine Fehlerseite;
+# deren Adresse kopiert man in die Seite (POST /api/parqet/code) – wie bei Spotify.
+PARQET_RECHTE = 'portfolio:read'
+PARQET_ZEITRAEUME = ('1d', '1w', '1m', '3m', 'ytd', '1y', '3y', '5y', 'max')
+PARQET_SEK = 50                          # so lange gilt ein abgerufener Stand (je Zeitraum, für alle Geräte)
+PORTFOLIOS_SEK = 600                     # so lange gilt die Liste der freigegebenen Portfolios
+CLIENT_ID = re.compile(r'[A-Za-z0-9._~-]{8,100}')
+ART_NAMEN = {'cash': 'Konto', 'custom': 'Eigene Anlage', 'insurance': 'Versicherung', 'p2p': 'P2P-Kredit',
+             'real_estate': 'Immobilie', 'commodity': 'Rohstoff'}
+pq = {'access': None, 'ablauf': 0.0, 'states': {}, 'cache': {}, 'portfolios': (0.0, None)}
+pq_sperre = threading.Lock()             # Zugang und offene Anmeldungen
+pq_abruf = threading.Lock()              # fragen mehrere Geräte gleichzeitig, geht nur eine Anfrage an Parqet
 
 
-def yahoo(pfad):
-    anfrage = urllib.request.Request(KURS_API + pfad, headers={'User-Agent': 'Mozilla/5.0 (Lokal-Intranet-Hub)', 'Accept': 'application/json'})
-    for versuch in (1, 2):                   # Yahoo hakt gelegentlich kurz → einmal nachfassen
+class ParqetFehler(Exception):
+    def __init__(self, status, text):
+        super().__init__(text)
+        self.status = status
+
+
+def pq_konfig():
+    """{ client, rueckSprung, refresh, verbunden, fehler } – nur mit gehaltener sperre aufrufen"""
+    try:
+        k = json.loads(wert('parqet', '{}'))
+    except ValueError:
+        k = {}
+    return k if isinstance(k, dict) else {}
+
+
+def pq_speichern(k, melden=True):
+    with sperre:
+        setze('parqet', json.dumps(k))
+        if melden:                           # alle Geräte holen den neuen Stand (verbunden ja/nein)
+            setze('version', version() + 1)
+
+
+def pq_vergessen():
+    pq['access'], pq['ablauf'] = None, 0.0
+    pq['cache'].clear()
+    pq['portfolios'] = (0.0, None)
+
+
+def pq_getrennt(k, fehler=''):
+    """Verbindung beenden; Client-ID und Redirect-URL bleiben für das nächste Verbinden stehen."""
+    pq_vergessen()
+    pq_speichern({'client': k.get('client', ''), 'rueckSprung': k.get('rueckSprung', ''), 'verbunden': False, 'fehler': fehler})
+
+
+def pq_antwort_lesen(e):
+    try:
+        d = json.loads(e.read() or b'{}')
+    except ValueError:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def pq_token(werte):
+    """Zugang holen (Code einlösen oder erneuern). Nur mit gehaltener pq_sperre aufrufen."""
+    anfrage = urllib.request.Request(f'{PARQET}/oauth2/token', urllib.parse.urlencode(werte).encode(),
+                                     {'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json'})
+    try:
+        with urllib.request.urlopen(anfrage, timeout=20) as r:
+            d = json.load(r)
+    except urllib.error.HTTPError as e:
+        d = pq_antwort_lesen(e)
+        raise ParqetFehler(e.code, d.get('error_description') or d.get('error') or d.get('message') or f'Parqet antwortet {e.code}')
+    if not isinstance(d, dict) or not d.get('access_token'):
+        raise ParqetFehler(502, 'Parqet hat keinen Zugang geschickt')
+    gueltig = float(d.get('expires_in') or 3600)
+    pq['access'], pq['ablauf'] = d['access_token'], time.time() + max(gueltig * 0.9, gueltig - 60)   # etwas früher erneuern
+    return d
+
+
+def pq_anmelde_url(client, rueck):
+    client, rueck = client.strip(), rueck.strip()
+    if not CLIENT_ID.fullmatch(client):
+        raise Ungueltig('Bitte die Client-ID der Integration aus dem Parqet Developer Hub eintragen')
+    if not re.fullmatch(r'https?://[^\s<>"#]{3,300}', rueck):
+        raise Ungueltig('Die Redirect-URL muss mit http:// oder https:// beginnen – genau so, wie sie im Developer Hub steht')
+    jetzt = time.time()
+    pruefer, state = secrets.token_urlsafe(48), secrets.token_urlsafe(16)   # PKCE: 64 zufällige Zeichen
+    with pq_sperre:
+        pq['states'] = {s: v for s, v in pq['states'].items() if jetzt - v['zeit'] < 3600}   # eine Stunde gültig
+        while len(pq['states']) >= 20:
+            pq['states'].pop(next(iter(pq['states'])))
+        pq['states'][state] = {'zeit': jetzt, 'pruefer': pruefer, 'client': client, 'rueck': rueck}
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(pruefer.encode()).digest()).rstrip(b'=').decode()
+    return f'{PARQET}/oauth2/authorize?' + urllib.parse.urlencode({
+        'client_id': client, 'redirect_uri': rueck, 'response_type': 'code', 'scope': PARQET_RECHTE,
+        'code_challenge': challenge, 'code_challenge_method': 'S256', 'state': state})
+
+
+def pq_code_einloesen(abfrage):
+    """abfrage: Parameter des Rücksprungs (code, state bzw. error) wie von urllib.parse.parse_qs"""
+    eins = lambda name: (abfrage.get(name) or [''])[0]
+    if eins('error'):
+        grund = eins('error_description') or eins('error')
+        raise ParqetFehler(400, 'Anmeldung bei Parqet abgebrochen' + ('' if grund == 'access_denied' else f' ({grund})'))
+    code, state = eins('code'), eins('state')
+    if not code:
+        raise ParqetFehler(400, 'In der Adresse steht kein Code – bitte die ganze Adresse aus der Adresszeile kopieren')
+    with pq_sperre:
+        s = pq['states'].pop(state, None)
+        if not s:
+            raise ParqetFehler(400, 'Diese Anmeldung ist veraltet – bitte noch einmal „Mit Parqet verbinden“ antippen')
+        d = pq_token({'grant_type': 'authorization_code', 'code': code, 'redirect_uri': s['rueck'],
+                      'client_id': s['client'], 'code_verifier': s['pruefer']})
+        pq['cache'].clear()
+        pq['portfolios'] = (0.0, None)
+    pq_speichern({'client': s['client'], 'rueckSprung': s['rueck'], 'refresh': d.get('refresh_token') or '',
+                  'verbunden': True, 'fehler': ''})
+
+
+def pq_access():
+    with pq_sperre:
+        if pq['access'] and time.time() < pq['ablauf']:
+            return pq['access']
+        with sperre:
+            k = pq_konfig()
+        if not k.get('verbunden'):
+            raise ParqetFehler(401, 'Nicht mit Parqet verbunden')
+        abgelaufen = 'Die Verbindung zu Parqet ist abgelaufen oder wurde in Parqet getrennt – bitte neu verbinden.'
+        if not k.get('refresh'):
+            pq_getrennt(k, abgelaufen)
+            raise ParqetFehler(401, abgelaufen)
         try:
-            with urllib.request.urlopen(anfrage, timeout=15) as r:
+            d = pq_token({'grant_type': 'refresh_token', 'refresh_token': k['refresh'], 'client_id': k['client']})
+        except ParqetFehler as e:
+            if e.status in (400, 401):           # Refresh-Token ungültig: abgelaufen oder in Parqet widerrufen
+                pq_getrennt(k, abgelaufen)
+                raise ParqetFehler(401, abgelaufen)
+            raise
+        if d.get('refresh_token') and d['refresh_token'] != k['refresh']:   # Parqet hat einen neuen Refresh-Token geschickt
+            pq_speichern({**k, 'refresh': d['refresh_token']}, melden=False)
+        return pq['access']
+
+
+def pq_api(methode, pfad, body=None):
+    for versuch in (1, 2):
+        kopf = {'Authorization': f'Bearer {pq_access()}', 'Accept': 'application/json'}
+        if body is not None:
+            kopf['Content-Type'] = 'application/json'
+        anfrage = urllib.request.Request(PARQET + pfad, method=methode, headers=kopf,
+                                         data=json.dumps(body).encode() if body is not None else None)
+        try:
+            with urllib.request.urlopen(anfrage, timeout=30) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
-            if versuch == 2 or (e.code != 429 and e.code < 500):
-                raise
-        except (urllib.error.URLError, TimeoutError):
-            if versuch == 2:
-                raise
-        time.sleep(1)
+            if e.code == 401 and versuch == 1:   # Zugang gerade abgelaufen → erneuern und nochmal
+                with pq_sperre:
+                    pq['access'] = None
+                continue
+            d = pq_antwort_lesen(e)
+            if e.code == 403 and d.get('code') == 'account_unavailable':
+                text = 'Parqet hat das Konto gerade gesperrt – die Verbindung bleibt bestehen, später geht es wieder.'
+            elif e.code == 403:
+                text = 'Parqet verweigert den Zugriff – beim Verbinden die Portfolios freigeben (neu verbinden).'
+            elif e.code == 429:
+                text = 'Zu viele Anfragen an Parqet – gleich geht es weiter.'
+            else:
+                text = d.get('message') if isinstance(d.get('message'), str) else f'Parqet antwortet {e.code}'
+            raise ParqetFehler(e.code, text)
 
 
-def wertpapier_suche(q):
-    d = yahoo('/v1/finance/search?' + urllib.parse.urlencode(
-        {'q': q, 'quotesCount': 15, 'newsCount': 0, 'listsCount': 0, 'lang': 'de-DE', 'region': 'DE'}))
-    return [{'symbol': t['symbol'], 'name': t.get('longname') or t.get('shortname') or t['symbol'],
-             'art': ARTEN[t['quoteType']], 'boerse': '' if t['quoteType'] == 'CRYPTOCURRENCY' else t.get('exchDisp') or t.get('exchange') or ''}
-            for t in d.get('quotes') or [] if t.get('quoteType') in ARTEN and SYMBOL.fullmatch(t.get('symbol') or '')]
+def pq_portfolios():
+    zeit, liste = pq['portfolios']
+    if liste is not None and time.time() - zeit < PORTFOLIOS_SEK:
+        return liste
+    d = pq_api('GET', '/portfolios')
+    liste = [{'id': p['id'], 'name': p.get('name') or 'Portfolio'} for p in d.get('items') or [] if p.get('id')][:25]
+    pq['portfolios'] = (time.time(), liste)
+    return liste
 
 
-def tage_zurueck(d, monate=0, jahre=0):
-    """Gleicher Tag vor x Monaten/Jahren; gibt es ihn nicht (31.3. → 31.2.), dann der letzte Tag des Monats."""
-    m = d.year * 12 + d.month - 1 - monate - 12 * jahre
-    j, m = divmod(m, 12)
-    return datetime.date(j, m + 1, min(d.day, calendar.monthrange(j, m + 1)[1]))
+def zahl(quelle, *pfad):
+    """Zahl tief in einem Objekt, sonst None: zahl(d, 'valuation', 'atIntervalEnd')"""
+    for schluessel in pfad:
+        quelle = quelle.get(schluessel) if isinstance(quelle, dict) else None
+    return quelle if isinstance(quelle, (int, float)) and not isinstance(quelle, bool) else None
 
 
-def kurs_holen(symbol):
-    """Aktueller Kurs und die Schlusskurse zu Beginn der Zeiträume (Tag, Woche, Monat, Jahr, seit Jahresanfang)."""
-    jetzt = int(time.time())
-    d = yahoo(f'/v8/finance/chart/{urllib.parse.quote(symbol)}?' + urllib.parse.urlencode(
-        {'period1': jetzt - 400 * 86400, 'period2': jetzt, 'interval': '1d'}))
-    ergebnis = ((d.get('chart') or {}).get('result') or [None])[0]
-    if not ergebnis:
-        raise ValueError(((d.get('chart') or {}).get('error') or {}).get('description') or 'keine Daten')
-    meta = ergebnis['meta']
-    versatz = meta.get('gmtoffset') or 0     # Handelstag in der Zeitzone der Börse
-    tag = lambda ts: datetime.datetime.fromtimestamp(ts + versatz, datetime.timezone.utc).date()
-    schluss = (((ergebnis.get('indicators') or {}).get('quote') or [{}])[0].get('close')) or []
-    reihe = [(tag(ts), c) for ts, c in zip(ergebnis.get('timestamp') or [], schluss) if c is not None]
-    kurs = meta.get('regularMarketPrice') or (reihe[-1][1] if reihe else None)
-    if kurs is None:
-        raise ValueError('kein Kurs')
-    zeit = meta.get('regularMarketTime') or jetzt
-    heute = tag(zeit)
-
-    def schluss_bis(datum, vorher=False):    # letzter Schlusskurs an oder vor dem Datum (vorher: davor)
-        treffer = [c for t, c in reihe if (t < datum if vorher else t <= datum)]
-        return treffer[-1] if treffer else None
-
-    ref = {'tag': schluss_bis(heute, vorher=True),
-           'woche': schluss_bis(heute - datetime.timedelta(days=7)),
-           'monat': schluss_bis(tage_zurueck(heute, monate=1)),
-           'jahr': schluss_bis(tage_zurueck(heute, jahre=1)),
-           'ytd': schluss_bis(datetime.date(heute.year - 1, 12, 31))}
-    waehrung, teiler = UNTEREINHEIT.get(meta.get('currency'), (meta.get('currency') or '', 1))
-    return {'kurs': kurs / teiler, 'zeit': zeit, 'waehrung': waehrung,
-            'name': meta.get('longName') or meta.get('shortName') or symbol,
-            'ref': {k: (v / teiler if v is not None else None) for k, v in ref.items()}}
-
-
-def kurs(symbol):
-    with kurs_sperre:
-        alt = kurs_cache.get(symbol)
-    if alt and time.time() - alt[0] < KURS_SEK:
-        return alt[1]
+def zeitpunkt(text):
+    """ISO-Zeitpunkt von Parqet (2025-11-17T09:33:39.892Z) → Sekunden seit 1970, sonst None"""
     try:
-        neu = kurs_holen(symbol)
-    except urllib.error.HTTPError as e:
-        neu = {'fehler': 'Wertpapier nicht gefunden' if e.code == 404 else f'Yahoo Finance antwortet {e.code}'}
-    except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
-        neu = {'fehler': f'Kurs nicht abrufbar ({e})'}
-    if 'fehler' in neu and alt and 'fehler' not in alt[1]:
-        return alt[1]                        # lieber den letzten bekannten Kurs zeigen
-    with kurs_sperre:
-        kurs_cache[symbol] = (time.time(), neu)
-    return neu
+        return datetime.datetime.fromisoformat(str(text).replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
 
 
-def kurse(symbole):
-    """Kurse mehrerer Wertpapiere; zu jedem kommt der Wechselkurs in Euro (eur), auch für die Zeitpunkte in ref."""
-    with ThreadPoolExecutor(6) as pool:
-        ergebnis = dict(zip(symbole, pool.map(kurs, symbole)))
-        waehrungen = sorted({k['waehrung'] for k in ergebnis.values() if 'fehler' not in k and k['waehrung'] != 'EUR'})
-        wechsel = dict(zip(waehrungen, pool.map(lambda w: kurs(f'{w}EUR=X'), waehrungen)))
-    antwort = {}
-    for symbol, k in ergebnis.items():
-        if 'fehler' in k:
-            antwort[symbol] = k
-        elif k['waehrung'] == 'EUR':
-            antwort[symbol] = {**k, 'eur': {'kurs': 1, 'ref': {z: 1 for z in k['ref']}}}
-        elif 'fehler' in wechsel[k['waehrung']]:
-            antwort[symbol] = {**k, 'eur': None}   # Wert in Euro unbekannt
+def pq_aufbereiten(d, portfolios):
+    """Antwort von POST /performance auf das kürzen, was die Seite braucht. Beträge in Euro (currency: EUR);
+    Prozentwerte (ttwror, xirr, Performance im Verlauf) so, wie Parqet sie schickt."""
+    namen = {p['id']: p['name'] for p in portfolios}
+    perf = d.get('performance') or {}
+    summe = {'wertStart': zahl(perf, 'valuation', 'atIntervalStart'), 'wertEnde': zahl(perf, 'valuation', 'atIntervalEnd'),
+             'kursgewinn': zahl(perf, 'unrealizedGains', 'inInterval', 'gainGross'),
+             'realisiert': zahl(perf, 'realizedGains', 'inInterval', 'gainGross'),
+             'dividenden': zahl(perf, 'dividends', 'inInterval', 'gainGross'),
+             'gebuehren': zahl(perf, 'fees', 'inInterval', 'fees'), 'steuern': zahl(perf, 'taxes', 'inInterval', 'taxes'),
+             'ttwror': zahl(perf, 'kpis', 'inInterval', 'ttwror'), 'xirr': zahl(perf, 'kpis', 'inInterval', 'xirr')}
+    verlauf = []
+    for c in d.get('charts') or []:
+        t, w = zeitpunkt((c or {}).get('date')), zahl(c, 'values', 'history')
+        if t is not None and w is not None:
+            verlauf.append([t, w, zahl(c, 'values', 'capitalHistory'), zahl(c, 'values', 'perfHistory')])
+    verlauf.sort(key=lambda p: p[0])
+    positionen = []
+    for h in d.get('holdings') or []:
+        pos, asset, quote = h.get('position') or {}, h.get('asset') or {}, h.get('quote') or {}
+        if pos.get('isSold') or not zahl(pos, 'shares'):
+            continue                             # verkauft: steht nicht mehr im Depot
+        art = asset.get('type') or ''
+        positionen.append({
+            'id': str(h.get('id') or ''), 'art': art,
+            'name': h.get('nickname') or asset.get('name') or ART_NAMEN.get(art, 'Position'),
+            'kennung': asset.get('isin') or asset.get('symbol') or '',
+            'portfolio': namen.get(str(h.get('subAccount') or '').split('::')[0], ''),
+            'stueck': zahl(pos, 'shares'), 'kaufKurs': zahl(pos, 'purchasePrice'), 'kaufWert': zahl(pos, 'purchaseValue'),
+            'kurs': zahl(quote, 'price') if zahl(quote, 'price') is not None else zahl(pos, 'currentPrice'),
+            'waehrung': quote.get('currency') if zahl(quote, 'price') is not None and quote.get('currency') else 'EUR',
+            'kursZeit': zeitpunkt(quote.get('datetime')), 'startKurs': zahl(h, 'startQuote', 'price'),
+            'wert': zahl(pos, 'currentValue')})
+    positionen.sort(key=lambda p: -(p['wert'] or 0))
+    return {'stand': time.time(), 'portfolios': [p['name'] for p in portfolios], 'summe': summe, 'verlauf': verlauf,
+            'positionen': positionen}
+
+
+def pq_depot(zeitraum):
+    with pq_abruf:
+        alt = pq['cache'].get(zeitraum)
+        if alt and time.time() - alt[0] < PARQET_SEK:
+            return alt[1]
+        portfolios = pq_portfolios()
+        if portfolios:
+            neu = pq_aufbereiten(pq_api('POST', '/performance', {
+                'portfolioIds': [p['id'] for p in portfolios], 'interval': {'type': 'relative', 'value': zeitraum},
+                'currency': 'EUR'}), portfolios)
         else:
-            w = wechsel[k['waehrung']]
-            antwort[symbol] = {**k, 'eur': {'kurs': w['kurs'], 'ref': {z: w['ref'][z] or w['kurs'] for z in k['ref']}}}
-    return antwort
-
-
-def spark(symbole):
-    """Aktuelle Kurse vieler Wertpapiere mit wenigen Abfragen (Yahoo erlaubt 20 Symbole pro Abfrage)."""
-    neu = {}
-    for i in range(0, len(symbole), 20):
-        d = yahoo('/v7/finance/spark?' + urllib.parse.urlencode({'symbols': ','.join(symbole[i:i + 20]), 'range': '1d', 'interval': '1d'}))
-        for r in (d.get('spark') or {}).get('result') or []:
-            meta = ((r.get('response') or [{}])[0] or {}).get('meta') or {}
-            if r.get('symbol') and meta.get('regularMarketPrice') is not None:
-                teiler = UNTEREINHEIT.get(meta.get('currency'), ('', 1))[1]
-                neu[r['symbol']] = {'kurs': meta['regularMarketPrice'] / teiler, 'zeit': meta.get('regularMarketTime')}
-    return neu
-
-
-# Kursverlauf fürs Diagramm: Zeitraum → (Abfrage bei Yahoo, so viele Sekunden zwischenspeichern)
-VERLAUF = {
-    '1t': ({'range': '1d', 'interval': '5m'}, 60),
-    '1w': ({'range': '5d', 'interval': '30m'}, 300),
-    '1m': ({'range': '1mo', 'interval': '60m'}, 900),
-    '3m': ({'range': '3mo', 'interval': '1d'}, 1800),
-    '1j': ({'range': '1y', 'interval': '1d'}, 1800),
-    '3j': ({'jahre': 3, 'interval': '1d'}, 3600),          # „3y“ kennt Yahoo nicht → von/bis angeben
-    '5j': ({'range': '5y', 'interval': '1wk'}, 3600),
-    'max': ({'range': 'max', 'interval': '1mo'}, 3600),
-}
-verlauf_cache, verlauf_sperre = {}, threading.Lock()   # (symbol, zeitraum) → (Abrufzeit, { waehrung, punkte } oder { fehler })
-
-
-def verlauf_holen(symbol, zeitraum):
-    """Schlusskurse im Zeitraum: { waehrung, punkte: [[Zeitpunkt in s, Kurs], …] }"""
-    abfrage, sek = VERLAUF[zeitraum]
-    with verlauf_sperre:
-        alt = verlauf_cache.get((symbol, zeitraum))
-    if alt and time.time() - alt[0] < sek:
-        return alt[1]
-    abfrage = dict(abfrage)
-    if 'jahre' in abfrage:
-        jetzt = int(time.time())
-        abfrage = {'period1': jetzt - abfrage.pop('jahre') * 365 * 86400, 'period2': jetzt, 'interval': abfrage['interval']}
-    try:
-        d = yahoo(f'/v8/finance/chart/{urllib.parse.quote(symbol)}?' + urllib.parse.urlencode(abfrage))
-        ergebnis = ((d.get('chart') or {}).get('result') or [None])[0]
-        if not ergebnis:
-            raise ValueError(((d.get('chart') or {}).get('error') or {}).get('description') or 'keine Daten')
-        waehrung, teiler = UNTEREINHEIT.get(ergebnis['meta'].get('currency'), (ergebnis['meta'].get('currency') or '', 1))
-        schluss = (((ergebnis.get('indicators') or {}).get('quote') or [{}])[0].get('close')) or []
-        punkte = [[ts, c / teiler] for ts, c in zip(ergebnis.get('timestamp') or [], schluss) if c is not None]
-        if not punkte:
-            raise ValueError('keine Kurse im Zeitraum')
-        neu = {'waehrung': waehrung, 'punkte': punkte}
-    except urllib.error.HTTPError as e:
-        neu = {'fehler': 'Wertpapier nicht gefunden' if e.code == 404 else f'Yahoo Finance antwortet {e.code}'}
-    except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
-        neu = {'fehler': f'Verlauf nicht abrufbar ({e})'}
-    if 'fehler' in neu and alt and 'fehler' not in alt[1]:
-        return alt[1]
-    with verlauf_sperre:
-        verlauf_cache[(symbol, zeitraum)] = (time.time(), neu)
-    return neu
-
-
-def verlaeufe(symbole, zeitraum):
-    """Verlauf mehrerer Wertpapiere; dazu der Wechselkurs in Euro im selben Zeitraum (eur, None bei Euro oder Fehler)."""
-    with ThreadPoolExecutor(6) as pool:
-        ergebnis = dict(zip(symbole, pool.map(lambda s: verlauf_holen(s, zeitraum), symbole)))
-        waehrungen = sorted({v['waehrung'] for v in ergebnis.values() if 'fehler' not in v and v['waehrung'] != 'EUR'})
-        wechsel = dict(zip(waehrungen, pool.map(lambda w: verlauf_holen(f'{w}EUR=X', zeitraum), waehrungen)))
-    return {s: v if 'fehler' in v or v['waehrung'] == 'EUR' else {**v, 'eur': wechsel[v['waehrung']].get('punkte')}
-            for s, v in ergebnis.items()}
-
-
-def live(symbole):
-    """Aktuelle Kurse samt Wechselkurs in Euro. Die Währung kommt aus dem (zwischengespeicherten) Verlauf."""
-    with ThreadPoolExecutor(6) as pool:
-        basis = dict(zip(symbole, pool.map(kurs, symbole)))
-    fx = lambda w: f'{w}EUR=X'
-    alle = list(symbole) + sorted({fx(k['waehrung']) for k in basis.values() if 'fehler' not in k and k['waehrung'] != 'EUR'})
-    with live_sperre:                        # fragen mehrere Geräte gleichzeitig, holt nur das erste neue Kurse
-        jetzt = time.time()
-        fehlt = [s for s in alle if jetzt - live_cache.get(s, (0, None))[0] >= LIVE_SEK]
-        if fehlt:
-            try:
-                neu = spark(fehlt)
-                for s in fehlt:
-                    live_cache[s] = (jetzt, neu.get(s))
-            except (OSError, ValueError, KeyError, TypeError):
-                pass                         # dann eben die zuletzt bekannten Kurse
-        aktuell = {s: live_cache.get(s, (0, None))[1] for s in alle}
-    antwort = {}
-    for s, k in basis.items():
-        if 'fehler' in k:
-            antwort[s] = {'fehler': k['fehler']}
-            continue
-        jetzt_kurs = aktuell[s] or {'kurs': k['kurs'], 'zeit': k['zeit']}
-        if k['waehrung'] == 'EUR':
-            eur = 1
-        else:
-            w = aktuell[fx(k['waehrung'])] or kurs(fx(k['waehrung']))
-            eur = w.get('kurs')                  # None, wenn der Wechselkurs fehlt
-        antwort[s] = {**jetzt_kurs, 'eur': eur}
-    return antwort
+            neu = {'stand': time.time(), 'portfolios': [], 'summe': None, 'verlauf': [], 'positionen': []}
+        pq['cache'][zeitraum] = (time.time(), neu)
+        return neu
 
 
 # ================= Google Kalender: Termine über die geheime iCal-Adresse (nur lesen) =================
@@ -1222,8 +1225,10 @@ class Anfrage(SimpleHTTPRequestHandler):
                 return self.antwort(HTTPStatus.OK, alles(), {'ETag': etag})
         if pfad == '/api/version':
             return self.antwort(HTTPStatus.OK, {'version': APP_VERSION, 'datum': APP_DATUM, 'update': update_info()})
-        if pfad in ('/api/finanzen/suche', '/api/finanzen/kurse', '/api/finanzen/live', '/api/finanzen/verlauf'):
-            return self.finanzen(pfad)
+        if pfad == '/api/parqet/depot':
+            return self.parqet_depot()
+        if pfad == '/parqet/callback':
+            return self.parqet_rueckruf()
         if pfad == '/api/google':
             abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             try:
@@ -1261,25 +1266,50 @@ class Anfrage(SimpleHTTPRequestHandler):
             raise Ungueltig('Anfrage zu groß')
         return self.rfile.read(laenge)
 
-    def finanzen(self, pfad):
-        abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+    def parqet_depot(self):
+        zeitraum = (urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('zeitraum') or [''])[0]
+        if zeitraum not in PARQET_ZEITRAEUME:
+            return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': f'zeitraum muss einer von {", ".join(PARQET_ZEITRAEUME)} sein'})
         try:
-            if pfad == '/api/finanzen/suche':
-                q = (abfrage.get('q') or [''])[0].strip()
-                if not 1 <= len(q) <= 60:
-                    return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': 'Suchbegriff fehlt oder ist zu lang'})
-                return self.antwort(HTTPStatus.OK, wertpapier_suche(q))
-            symbole = list(dict.fromkeys(s for s in (abfrage.get('symbole') or [''])[0].split(',') if s))
-            if not symbole or len(symbole) > 50 or not all(SYMBOL.fullmatch(s) for s in symbole):
-                return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': 'symbole fehlen oder haben ein falsches Format'})
-            if pfad == '/api/finanzen/verlauf':
-                zeitraum = (abfrage.get('zeitraum') or [''])[0]
-                if zeitraum not in VERLAUF:
-                    return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': f'zeitraum muss einer von {", ".join(VERLAUF)} sein'})
-                return self.antwort(HTTPStatus.OK, verlaeufe(symbole, zeitraum))
-            return self.antwort(HTTPStatus.OK, live(symbole) if pfad == '/api/finanzen/live' else kurse(symbole))
-        except (OSError, ValueError, KeyError, TypeError) as e:     # Yahoo nicht erreichbar oder unerwartete Antwort
-            return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Yahoo Finance nicht erreichbar ({e})'})
+            return self.antwort(HTTPStatus.OK, pq_depot(zeitraum))
+        except ParqetFehler as e:
+            status = e.status if e.status in (401, 403, 429) else HTTPStatus.BAD_GATEWAY
+            return self.antwort(status, {'fehler': str(e)})
+        except OSError as e:                     # Parqet nicht erreichbar
+            return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Parqet nicht erreichbar ({e})'})
+        except (ValueError, KeyError, TypeError, AttributeError) as e:   # unerwartete Antwort
+            return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Unerwartete Antwort von Parqet ({e})'})
+
+    def parqet_rueckruf(self):
+        """Hierher leitet Parqet nach der Anmeldung weiter (wenn diese Adresse als Redirect-URL eingetragen ist)."""
+        try:
+            with sperre:
+                zu = gesperrt()
+            if zu:
+                raise ParqetFehler(403, 'Die Konfiguration ist gesperrt (Einstellungen → Sicherheit).')
+            pq_code_einloesen(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query))
+        except ParqetFehler as e:
+            return self.html_seite(HTTPStatus.BAD_REQUEST, 'Parqet nicht verbunden', str(e))
+        except OSError as e:
+            return self.html_seite(HTTPStatus.BAD_GATEWAY, 'Parqet nicht erreichbar', str(e))
+        self.log_message('Parqet: verbunden')
+        self.send_response(HTTPStatus.SEE_OTHER)  # zurück zur Startseite, dort öffnet sich die Seite Finanzen
+        self.send_header('Location', '/?parqet=verbunden')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    def html_seite(self, status, titel, text):
+        e = lambda t: t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+        inhalt = (f'<!DOCTYPE html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+                  f'<title>{e(titel)}</title><body style="font:16px/1.5 system-ui,sans-serif;background:#101413;color:#f1f5ef;'
+                  f'max-width:36em;margin:15vh auto;padding:0 20px"><h1 style="font-size:22px">{e(titel)}</h1><p>{e(text)}</p>'
+                  f'<p><a href="/" style="color:#d9ff68">Zurück zur Startseite</a></p>').encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(inhalt)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(inhalt)
 
     def spotify_web(self, methode):
         try:
@@ -1297,6 +1327,33 @@ class Anfrage(SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(inhalt)
+
+    def parqet_post(self):
+        try:
+            anfrage = json.loads(self.inhalt_lesen() or b'{}')
+            if not isinstance(anfrage, dict):
+                raise Ungueltig('Objekt erwartet')
+            if self.path == '/api/parqet/verbinden':
+                return self.antwort(HTTPStatus.OK, {'url': pq_anmelde_url(str(anfrage.get('clientId', '')), str(anfrage.get('rueckSprung', '')))})
+            if self.path == '/api/parqet/code':
+                adresse = str(anfrage.get('adresse', '')).strip()
+                pq_code_einloesen(urllib.parse.parse_qs(urllib.parse.urlsplit(adresse).query))
+                self.log_message('Parqet: verbunden')
+            elif self.path == '/api/parqet/trennen':
+                with pq_sperre:
+                    with sperre:
+                        k = pq_konfig()
+                    pq_getrennt(k)
+                self.log_message('Parqet: getrennt')
+            else:
+                return self.antwort(HTTPStatus.NOT_FOUND, {'fehler': 'unbekannt'})
+        except ParqetFehler as e:
+            return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': str(e)})
+        except (Ungueltig, ValueError) as e:
+            return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': str(e)})
+        except OSError as e:
+            return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Parqet nicht erreichbar ({e})'})
+        return self.antwort(HTTPStatus.OK, {'ok': True})
 
     def do_PUT(self):
         if self.path.startswith('/api/spotify/web/'):
@@ -1320,11 +1377,13 @@ class Anfrage(SimpleHTTPRequestHandler):
                 self.log_message('Sicherheit: %s', anfrage['aktion'])
             with sperre:
                 return self.antwort(HTTPStatus.OK, sicherheit())
-        if self.path in ('/api/spotify/abmelden', '/api/spotify/code'):
+        if self.path in ('/api/spotify/abmelden', '/api/spotify/code', '/api/parqet/verbinden', '/api/parqet/code', '/api/parqet/trennen'):
             with sperre:
                 zu = gesperrt()
             if zu:
                 return self.antwort(HTTPStatus.FORBIDDEN, {'fehler': 'Konfiguration ist gesperrt (Einstellungen → Sicherheit)'})
+        if self.path.startswith('/api/parqet/'):
+            return self.parqet_post()
         if self.path == '/api/spotify/abmelden':
             sp_abmelden()
             return self.antwort(HTTPStatus.OK, sp_status())
@@ -1408,7 +1467,7 @@ class Anfrage(SimpleHTTPRequestHandler):
 
     def log_request(self, code='-', size='-'):
         # Das regelmäßige Abfragen der Geräte nicht ins Protokoll schreiben, nur Fehler und Änderungen
-        if self.path.startswith(('/api/daten', '/api/version', '/api/spotify/web/me/player', '/api/spotify/status', '/api/finanzen/', '/api/google?')) and str(code) in ('200', '204', '304'):
+        if self.path.startswith(('/api/daten', '/api/version', '/api/spotify/web/me/player', '/api/spotify/status', '/api/parqet/depot', '/api/google?')) and str(code) in ('200', '204', '304'):
             return
         if not self.path.startswith('/api/') and str(code)[0] in '23':
             return

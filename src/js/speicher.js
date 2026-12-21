@@ -1,4 +1,4 @@
-/* Termine, Urlaube, Notizen, das Depot, die Shortcuts und die persönlichen Angaben. Sie liegen in der Datenbank auf dem Server (server/server.py),
+/* Termine, Urlaube, Notizen, die Shortcuts und die persönlichen Angaben. Sie liegen in der Datenbank auf dem Server (server/server.py),
    damit jedes Gerät dieselben Daten sieht.
    - Eine Kopie bleibt im Browser (localStorage): Die Seite zeigt sofort etwas an und funktioniert weiter,
      wenn der Server kurz nicht erreichbar ist.
@@ -11,11 +11,10 @@
 const STORE_T = 'intranet.termine.v1';          // Kopie der Daten (vor der Datenbank lagen hier die Daten des Geräts)
 const STORE_U = 'intranet.urlaube.v1';
 const STORE_N = 'intranet.notizen.v1';
-const STORE_D = 'intranet.depot.v1';
-const STORE_WL = 'intranet.watchlist.v1';
 const STORE_P = 'intranet.profil.v1';
 const STORE_S = 'intranet.shortcuts.v1';
 const STORE_SI = 'intranet.sicherheit.v1';
+const STORE_PQ = 'intranet.parqet.v1';
 const STORE_W = 'intranet.warteschlange.v1';    // Änderungen, die noch nicht beim Server angekommen sind
 const STORE_V = 'intranet.version.v1';          // Stand der Kopie (zählt der Server bei jeder Änderung hoch)
 const STORE_M = 'intranet.uebernommen.v1';      // alte Daten dieses Geräts sind schon an den Server gegangen
@@ -25,16 +24,20 @@ const WIEDER_SEK = 3;                            // so lange nach einem Fehler b
 const WARTEN_SEK = 25;                           // so lange hält der Server die Anfrage offen (WARTEN_SEK in server.py)
 
 /* termine: { 'JJJJ-MM-TT': [{ id, text, zeit }] }, urlaube: [{ id, text, von, bis }],
-   depot: [{ id, symbol, name, art, boerse, menge, einkauf }] – menge und einkauf (Euro gesamt, '' = unbekannt) als Text,
-   watchlist: [{ id, symbol, name, art, boerse }] – nur beobachtete Wertpapiere (finanzen.js),
    profil: { name, hub, ort: { name, info, lat, lon, bundesland } | null } – Begrüßung, Name des Intranets, Ort für
    Wetter/Sonne/Feiertage, shortcuts: [{ id, name, url }],
    sicherheit: { pin, gesperrt, finanzen, finanzenStellen } – PIN für die Einstellungen an, Konfiguration auf den Seiten
-   gesperrt, Finanzen mit eigenem PIN gesichert und dessen Länge (0 = unbekannt) (sicherheit.js) */
+   gesperrt, Finanzen mit eigenem PIN gesichert und dessen Länge (0 = unbekannt) (sicherheit.js),
+   parqet: { verbunden, fehler, clientId, rueckSprung } – Verbindung zu Parqet (finanzen.js; ändern nur über api/parqet/…) */
 const PROFIL_LEER = { name: '', hub: '', ort: null };
 const SICHERHEIT_LEER = { pin: false, gesperrt: false, finanzen: false, finanzenStellen: 0 };
-export const daten = { termine: {}, urlaube: [], notizen: '', depot: [], watchlist: [], profil: { ...PROFIL_LEER }, shortcuts: [],
-  sicherheit: { ...SICHERHEIT_LEER } };
+const PARQET_LEER = { verbunden: false, fehler: '', clientId: '', rueckSprung: '' };
+export const daten = { termine: {}, urlaube: [], notizen: '', profil: { ...PROFIL_LEER }, shortcuts: [],
+  sicherheit: { ...SICHERHEIT_LEER }, parqet: { ...PARQET_LEER } };
+
+/* Das frühere, von Hand gepflegte Depot (vor Parqet): Kopien in diesem Browser entfernen */
+['intranet.depot.v1', 'intranet.watchlist.v1', 'intranet.kurse.v1', 'intranet.finanzen.ansicht.v1']
+  .forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
 
 const lies = (k, standard) => { try { return JSON.parse(localStorage.getItem(k)) ?? standard; } catch (e) { return standard; } };
 const schreib = (k, w) => { try { localStorage.setItem(k, JSON.stringify(w)); } catch (e) {} };
@@ -42,26 +45,24 @@ const schreib = (k, w) => { try { localStorage.setItem(k, JSON.stringify(w)); } 
 function kopieLaden() {
   daten.termine = lies(STORE_T, {});
   daten.urlaube = lies(STORE_U, []);
-  daten.depot = lies(STORE_D, []);
-  daten.watchlist = lies(STORE_WL, []);
   daten.profil = { ...PROFIL_LEER, ...lies(STORE_P, {}) };
   daten.shortcuts = lies(STORE_S, []);
   daten.sicherheit = { ...SICHERHEIT_LEER, ...lies(STORE_SI, {}) };
+  daten.parqet = { ...PARQET_LEER, ...lies(STORE_PQ, {}) };
   try { daten.notizen = localStorage.getItem(STORE_N) || ''; } catch (e) {}   // Notizen als reiner Text
 }
 function kopieSpeichern() {
   schreib(STORE_T, daten.termine);
   schreib(STORE_U, daten.urlaube);
-  schreib(STORE_D, daten.depot);
-  schreib(STORE_WL, daten.watchlist);
   schreib(STORE_P, daten.profil);
   schreib(STORE_S, daten.shortcuts);
   schreib(STORE_SI, daten.sicherheit);
+  schreib(STORE_PQ, daten.parqet);
   try { localStorage.setItem(STORE_N, daten.notizen); } catch (e) {}
 }
 
 kopieLaden();
-let warteschlange = lies(STORE_W, []);
+let warteschlange = lies(STORE_W, []).filter(a => !/^(depot|watch)[+-]$/.test(a.op));   // Depot von Hand gibt es nicht mehr
 let version = lies(STORE_V, null);
 
 /* Einmalig: Was dieses Gerät vor der Datenbank gespeichert hat, an den Server schicken.
@@ -104,16 +105,6 @@ function anwenden(a) {
     if (!daten.urlaube.some(u => String(u.id) === a.id)) daten.urlaube.push({ id: a.id, text: a.text, von: a.von, bis: a.bis });
   } else if (a.op === 'urlaub-') {
     daten.urlaube = daten.urlaube.filter(u => String(u.id) !== a.id);
-  } else if (a.op === 'depot+') {
-    const { op, ...pos } = a, alt = daten.depot.find(p => p.id === a.id);
-    if (alt) Object.assign(alt, { menge: a.menge, einkauf: a.einkauf }); else daten.depot.push(pos);
-  } else if (a.op === 'depot-') {
-    daten.depot = daten.depot.filter(p => p.id !== a.id);
-  } else if (a.op === 'watch+') {
-    const { op, ...w } = a;
-    if (!daten.watchlist.some(x => x.symbol === a.symbol)) daten.watchlist.push(w);
-  } else if (a.op === 'watch-') {
-    daten.watchlist = daten.watchlist.filter(x => x.id !== a.id);
   } else if (a.op === 'profil') {
     const { op, ...felder } = a;
     daten.profil = { ...daten.profil, ...felder };
@@ -176,10 +167,10 @@ async function abschicken() {
 
 function uebernehmen(d) {
   if (d.version < mindestVersion) return;   // Antwort ist älter als die eigene, gerade gespeicherte Änderung
-  daten.termine = d.termine; daten.urlaube = d.urlaube; daten.notizen = d.notizen; daten.depot = d.depot || [];
-  daten.watchlist = d.watchlist || [];
+  daten.termine = d.termine; daten.urlaube = d.urlaube; daten.notizen = d.notizen;
   daten.profil = { ...PROFIL_LEER, ...d.profil }; daten.shortcuts = d.shortcuts || [];
   daten.sicherheit = { ...SICHERHEIT_LEER, ...d.sicherheit };
+  daten.parqet = { ...PARQET_LEER, ...d.parqet };
   warteschlange.forEach(anwenden);          // eigene, noch nicht gesendete Änderungen obendrauf
   version = d.version;
   schreib(STORE_V, version);
@@ -237,27 +228,6 @@ const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(
 /* ================= Notizen ================= */
 export function notizenSpeichern(text) {
   aendern({ op: 'notizen', text }, 300);   // erst schicken, wenn kurz nicht getippt wurde
-}
-
-/* ================= Depot ================= */
-export function depotSpeichern(pos) {                    // { id?, symbol, name, art, boerse, menge, einkauf } – mit id = ändern
-  aendern({ op: 'depot+', ...pos, id: pos.id || neueId() });
-  melden();
-}
-export function depotLoeschen(id) {
-  aendern({ op: 'depot-', id });
-  melden();
-}
-
-/* ================= Watchlist ================= */
-export function watchHinzufuegen(w) {                   // { symbol, name, art, boerse } – schon drauf → nichts
-  if (daten.watchlist.some(x => x.symbol === w.symbol)) return;
-  aendern({ op: 'watch+', id: neueId(), symbol: w.symbol, name: w.name, art: w.art || '', boerse: w.boerse || '' });
-  melden();
-}
-export function watchLoeschen(id) {
-  aendern({ op: 'watch-', id });
-  melden();
 }
 
 /* ================= Persönliche Angaben ================= */

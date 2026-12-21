@@ -109,8 +109,7 @@ function tagName(k) {
   return d.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' });
 }
 
-/* Dashboard-Karte „Nächste 7 Tage“ */
-const ART_NAME = { f: 'Feiertag', g: 'Google' };
+/* Dashboard-Karte „Nächste 7 Tage“: je Eintrag eine Zeile „Text · Tag (· Uhrzeit)“ */
 function renderAnstehend(tage) {
   const ul = $('anstehend');
   ul.innerHTML = '';
@@ -123,8 +122,8 @@ function renderAnstehend(tage) {
     const b = document.createElement('b'); b.textContent = e.text;
     const sm = document.createElement('small'); sm.textContent = tagName(e.k) + (e.art === 'g' && e.zeit ? ' · ' + e.zeit + ' Uhr' : '');
     txt.append(b, sm);
-    const p = document.createElement('span'); p.className = 'pille'; p.textContent = ART_NAME[e.art];
-    li.append(txt, p);
+    li.title = e.art === 'f' ? 'Feiertag' : 'Google Kalender';
+    li.append(txt);
     ul.appendChild(li);
   });
   if (!alle.length) { const e = document.createElement('li'); e.className = 'empty'; e.textContent = 'Nichts geplant.'; ul.appendChild(e); }

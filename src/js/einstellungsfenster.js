@@ -224,7 +224,7 @@ function sicherheitZeigen() {
     : 'Aus – jeder kann die Einstellungen öffnen.';
   $('esPin').textContent = an ? 'PIN ausschalten' : 'PIN einschalten';
   $('esSperreInfo').textContent = (gesperrt
-    ? 'Gesperrt – Depot, Shortcuts und die Spotify-Anmeldung lassen sich auf den Seiten nicht ändern. Musik geht weiter.'
+    ? 'Gesperrt – die Parqet-Verbindung, Shortcuts und die Spotify-Anmeldung lassen sich auf den Seiten nicht ändern. Musik geht weiter.'
     : 'Offen – auf den Seiten lässt sich alles einrichten.')
     + (an ? '' : ' Ohne PIN kann jeder die Sperre hier wieder aufheben.');
   $('esSperre').textContent = gesperrt ? 'Sperre aufheben' : 'Konfiguration sperren';

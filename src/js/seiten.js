@@ -30,7 +30,7 @@ export function starteSeiten() {
     rechts.disabled = aktuell === seiten.length - 1;
     links.ariaLabel = links.title = links.disabled ? '' : 'Zu ' + name(aktuell - 1);
     rechts.ariaLabel = rechts.title = rechts.disabled ? '' : 'Zu ' + name(aktuell + 1);
-    document.dispatchEvent(new CustomEvent('seitenwechsel', { detail: name(aktuell) }));   // z. B. Finanzen holt dann sofort Kurse
+    document.dispatchEvent(new CustomEvent('seitenwechsel', { detail: name(aktuell) }));   // z. B. Finanzen holt dann sofort das Depot
   }
 
   links.onclick = () => zeige(aktuell - 1);

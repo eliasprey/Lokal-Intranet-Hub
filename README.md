@@ -1,16 +1,16 @@
 # Lokal-Intranet-Hub
 
 Startseite für das Wandtablet und den PC. Die Seite läuft im Browser; ein kleiner Python-Server
-(`server/server.py`, nur Standardbibliothek) liefert sie aus und speichert Termine, Urlaube, Notizen und das Depot
-in einer SQLite-Datenbank – so sind auf jedem Gerät dieselben Daten. Aus dem Internet kommen nur die
-Schriftart (Google Fonts), das Wetter (Deutscher Wetterdienst über Bright Sky), die Börsenkurse (Yahoo Finance)
-und – wenn eingerichtet – Spotify und die Termine aus Google Kalender.
+(`server/server.py`, nur Standardbibliothek) liefert sie aus und speichert Termine, Urlaube, Notizen und Shortcuts
+in einer SQLite-Datenbank – so sind auf jedem Gerät dieselben Daten. Aus dem Internet kommen nur das Wetter
+(Deutscher Wetterdienst über Bright Sky) und – wenn eingerichtet – das Depot aus Parqet, Spotify und die
+Termine aus Google Kalender. Die Schrift ist die des Geräts (Systemschrift), es wird keine nachgeladen.
 
 ## Ordner
 
 ```
 Lokal-Intranet-Hub/
-├─ server/server.py        Webserver + Datenbank (SQLite) für Termine, Urlaube, Notizen, Depot; holt Kurse
+├─ server/server.py        Webserver + Datenbank (SQLite) für Termine, Urlaube, Notizen; holt das Depot aus Parqet
 ├─ src/                    ← nur dieser Ordner wird im Browser ausgeliefert
 │  ├─ index.html           Aufbau der Seite (nur HTML)
 │  ├─ config.js            Einstellungen, die der Docker-Container beim Start einträgt (sonst leer)
@@ -22,24 +22,24 @@ Lokal-Intranet-Hub/
 │  │  ├─ sonne.js          Sonnenauf- und -untergang
 │  │  ├─ einstellungen.js  alle Einstellungen an einem Ort
 │  │  ├─ hilfen.js         kleine Hilfsfunktionen (Datum, Kalenderwoche …)
-│  │  ├─ speicher.js       Termine, Urlaube, Notizen, Depot: Abgleich mit der Datenbank, Kopie im Browser
+│  │  ├─ speicher.js       Termine, Urlaube, Notizen, Shortcuts: Abgleich mit der Datenbank, Kopie im Browser
 │  │  ├─ uhr.js            Uhr, Datum, Begrüßung, Jahres- und Tageszeit fürs Bild „Mein Zuhause“
-│  │  ├─ zuhause.js        Bild „Mein Zuhause“: Haus vor gezeichneter Landschaft mit dem aktuellen Wetter
+│  │  ├─ zuhause.js        Bild „Mein Zuhause“: freistehendes Haus, Wetter oben rechts, Rauch aus dem Kamin
 │  │  ├─ feiertage.js      Feiertage je Bundesland
 │  │  ├─ kalender.js       Kalender (nur anzeigen), Tagesansicht, „Nächste 7 Tage“
 │  │  ├─ google.js         Termine aus Google Kalender (nur lesen), Verbinden unter Einstellungen → Kalender
 │  │  ├─ wetter.js         Wetter
 │  │  ├─ notizen.js        Karte „Notiz“ im Dashboard
 │  │  ├─ spotify.js        Spotify-Player
-│  │  ├─ finanzen.js       Seite „Finanzen“: Depot mit Live-Kursen, Suche (Aktien, ETFs, Fonds, Kryptos)
-│  │  ├─ diagramm.js       Kursdiagramm (SVG) für die Seite „Finanzen“
+│  │  ├─ finanzen.js       Seite „Finanzen“: Depot aus Parqet (Wert, Gewinn, Verlauf, Positionen), Parqet verbinden
+│  │  ├─ diagramm.js       Verlaufsdiagramm (SVG) für die Seite „Finanzen“
 │  │  ├─ einstellungsfenster.js  Fenster „Einstellungen“: Versionsverwaltung, persönliche Angaben, Intranet-Name, Auflösung, Sicherheit
 │  │  ├─ aufloesung.js     Seite für FullHD, WQHD oder 3K vergrößern/verkleinern (Einstellungen → Auflösung)
 │  │  ├─ sicherheit.js     PIN für die Einstellungen, Konfiguration auf den Seiten sperren
 │  │  ├─ vollbild.js       Button oben rechts: Vollbildmodus an/aus
-│  │  ├─ leiste.js         Seitenleiste ein-/ausklappen (nur Symbole), gilt nur für dieses Gerät
+│  │  ├─ leiste.js         Seitenleiste aus-/einklappen (schmal = nur Symbole), gilt nur für dieses Gerät
 │  │  └─ shortcuts.js      Seite „Shortcuts“: Kacheln anlegen, ändern, entfernen
-│  └─ assets/haus/         das Haus bei Tag und bei Nacht (haus_tag.png, haus_nacht.png – freigestellt)
+│  └─ assets/haus/         das Haus (haus.png – freigestellt)
 ├─ Dockerfile              baut das Docker-Image (Python + Seite, Datenbank unter /data)
 ├─ docker-compose.yml      Start mit Docker Compose auf jedem Linux-Rechner
 ├─ .github/workflows/      baut bei jedem Push auf main das Docker-Image (GitHub Actions, amd64 + arm64)
@@ -51,26 +51,28 @@ Lokal-Intranet-Hub/
 
 ## Aufbau der Seite
 
-Dunkles Dashboard mit Seitenleiste. Es gibt fünf Seiten: **Finanzen | Kalender | Dashboard | Shortcuts | Smarthome**. Gewechselt
+Dunkles Dashboard in Grün-Grau mit limettengrünem Akzent und schmaler Seitenleiste (nach der Vorlage
+„Intranet · Wetterbereich“). Es gibt fünf Seiten: **Finanzen | Kalender | Dashboard | Shortcuts | Smarthome**. Gewechselt
 wird über das Menü links, die Pfeile oben rechts, die Pfeiltasten ← → oder durch Wischen (Touch).
 Kopfzeile (Begrüßung, Vollbild, Sync, Pfeile) bleibt immer stehen.
 
 ```
-┌────────┬──────────────────────────────────────────────────────────────┐
-│ Logo   │ Guten Tag, Elias ☀ (groß)                         ⛶ ☁  ‹ ›   │
-│        │ Montag, 12. Oktober 2026 · KW 42                             │
-│ ▣ Dash │ [Außen] [Heute] [Wind] [Luftfeuchte] [Regen]                 │
-│ ▣ Kal. │ ┌ 14:05:32 (Bild) ────────── Ort ┐ ┌ Spotify ──────────────┐ │
-│ ▣ Fin. │ │                                │ │ ▣ Titel     ⏮ ▶ ⏭     │ │
-│ ▣ Short│ └ Herbst · Mittag  ↑07:25 ↓18:29 ┘ └───────────────────────┘ │
-│ ▣ Smart│ [Wetter · 7 Tage]    [Nächste 7 Tage]    [Notiz]             │
-│ ⚙ Einst│                                                              │
-└────────┴──────────────────────────────────────────────────────────────┘
+┌────┬──────────────────────────────────────────────────────────────────┐
+│ ⌁  │ Guten Abend, Elias ☁ (groß)                   ⛶ (☁ Synchron) ‹ › │
+│ ▦  │ Montag, 21. Dezember 2026 · KW 52                                │
+│[⌂] │ [Außen] [Heute] [Wind] [Luftfeuchte] [Regen]                     │
+│ ↗  │  18:24:56     ≈         Niedermurach  ┌ Spotify ───────────────┐ │
+│ ⌖  │            ┌─Haus─┐ ☁                 │ [ Cover │ Playlist ]   │ │
+│    │            └──────┘                   │ Titel        ⏮ ▶ ⏭     │ │
+│    │  (Winter)(Nacht)(↑ 08:04)(↓ 16:13)     │ ▏Playlist · …         │ │
+│ ⇥  │ [Wetter · 7 Tage]   [Nächste 7 Tage]   [Notiz]                   │
+│ ⚙  │                                                                  │
+└────┴──────────────────────────────────────────────────────────────────┘
 ```
 
 | Breite | Anordnung |
 |---|---|
-| ab 1400 px | Seitenleiste mit Text, wie oben |
+| ab 1400 px | wie oben; die Seitenleiste lässt sich unten (⇥) mit Namen ausklappen |
 | 600–1399 px | schmale Seitenleiste nur mit Symbolen (z. B. Tablet quer) |
 | Hochformat oder unter 1000 px | Karten untereinander, die Seite scrollt |
 | unter 600 px | Menü als Leiste unten (Handy) |
@@ -82,24 +84,21 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
 
 ## Was macht der Code? (grob)
 
-- **Mein Zuhause** (`zuhause.js`, Tages- und Jahreszeit aus `uhr.js`): Das Haus (zwei freigestellte Bilder, Tag
-  und Nacht) steht vor einer gezeichneten Landschaft, die das **aktuelle Wetter** zeigt:
-  - **Himmel und Licht** je Tageszeit (Morgen, Mittag, Abend, Nacht), weich überblendet. Ab Sonnenuntergang ist
-    Nacht (im Winter also schon am Nachmittag), bis dahin höchstens Abend. Abends und morgens und bei trübem Wetter
-    leuchten die Fenster schon, nachts kommt das Nachtbild ganz.
-  - **Landschaft** je Jahreszeit: Wiese, Waldrand (Blüten, Sommergrün, Herbstlaub, kahl) und Berge.
-  - **Wetter** vom DWD: Sonne oben rechts mit drehenden Strahlen, nachts Mond (in der echten Mondphase) und
-    Sterne. Wolken je nach Bewölkung, sie ziehen mit dem Wind. Regen (Dichte nach Niederschlagsmenge, schräg
-    nach Windstärke) spritzt auf dem Dach und der Wiese auf; Schnee, Schneeregen, Hagel, Nebelschwaden, Gewitter
-    mit Blitzen (`BLITZ` in `einstellungen.js`), bei Sturm fliegen Blätter. Bei Kälte (bis 10 °C) raucht der Kamin.
-  - **Schneedecke** auf Wiese, Bäumen und Dach, solange es schneit – im Winter auch bei Frost (bis 1 °C).
-  - Die Bewegung läuft nur, solange die Karte zu sehen ist. Ist am Gerät „Bewegung reduzieren“ eingestellt, bleibt
-    das Bild stehen und zeigt das Wetter trotzdem.
+- **Mein Zuhause** (`zuhause.js`, Tageszeit aus `uhr.js`): Das Haus (ein freigestelltes Bild) steht frei auf dem
+  Seitenhintergrund, ohne Rahmen. Dahinter liegt der Himmel, gezeichnet im Stil des Hauses:
+  - **Wetter** vom DWD oben rechts, bewegt: Sonne, Sonne hinter einer Wolke, Wolken, Nebel, Wind, Regen
+    (bei Starkregen dichter), Gewitter mit Blitz (`BLITZ` in `einstellungen.js`), Schneeregen, Schnee, Hagel.
+    Nachts statt der Sonne Mond und Sterne. Tag ist zwischen Sonnenauf- und -untergang; morgens und abends ist die
+    Sonne orangeroter. Weil der Himmel hinter dem Haus liegt, verschwinden Wolken und Regen hinter dem Dach.
+  - **Rauch aus dem Kamin**, wenn es draußen kälter als 10 °C ist oder von November bis März (`RAUCH` in
+    `einstellungen.js`). Er weht mit dem Wind: bei Westwind nach rechts, bei Ostwind nach links.
+  - Unten links: Jahreszeit, Tageszeit, Sonnenauf- und -untergang (je ein Chip).
+  - Ist am Gerät „Bewegung reduzieren“ eingestellt, steht das Wetter still und der Rauch ist aus.
 - **Uhr & Datum** (`uhr.js`): Wird jede Sekunde aktualisiert; die Uhrzeit steht groß oben links im Bild
   „Mein Zuhause“, jede Ziffer rollt beim Wechsel. Zeigt außerdem die Begrüßung
   („Guten Morgen, Anna“ usw., Name aus den Einstellungen) mit Datum und Kalenderwoche darunter.
 - **Sonnenzeiten** (`sonne.js`): Sonnenauf- und -untergang für den Ort aus den Einstellungen, selbst berechnet. Stehen
-  unten rechts im Bild „Mein Zuhause“.
+  unten links im Bild „Mein Zuhause“.
 - **Feiertage** (`feiertage.js`): Die gesetzlichen Feiertage des Bundeslands, das in den Einstellungen beim Ort
   steht (ohne Ort nur die bundesweiten). Werden für jedes Jahr selbst berechnet, auch die beweglichen rund um Ostern
   und der Buß- und Bettag; in Augsburg kommt das Friedensfest dazu.
@@ -111,26 +110,22 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
   (ein Drittel des Kalenders) mit allen 24 Stunden: ganztägige Termine oben, die übrigen in ihrer Länge im Stundenraster,
   heute mit roter Linie für die aktuelle Uhrzeit. Mit ‹ › tageweise blättern, ✕, Esc oder nochmal auf den Tag schließt sie.
 - **Google Kalender** (`google.js`, Abruf in `server.py`): Termine aus den eigenen Google Kalendern erscheinen
-  lila im Kalender und unter „Nächste 7 Tage“ (nur anzeigen – ändern weiter in Google). Einrichtung siehe unten.
-- **Nächste 7 Tage** (`kalender.js`): Dashboard-Karte mit allem, was von heute bis in 6 Tagen ansteht.
-- **Finanzen** (`finanzen.js`, Diagramm in `diagramm.js`, Kurse über `server.py`): Rechts drei Reiter.
-  Unter **Hinzufügen** nach Aktien, ETFs, Fonds oder Kryptos suchen (Name, Börsenkürzel, ISIN oder z. B. „Bitcoin“ –
-  WKN kennt Yahoo nicht), einen Treffer antippen, Stückzahl (bis 8 Nachkommastellen) und optional den Einkaufskurs pro
-  Stück in Euro eintragen. Unter **Assets** steht oben „Gesamt“, darunter jede Position mit aktuellem Kurs (alle
-  5 Sekunden neu, leuchtet beim Steigen grün und beim Fallen rot auf), Wert und Gewinn. Stift = Stückzahl/Einkaufskurs
-  ändern, Mülleimer = entfernen. Auf die **Watchlist** kommen Wertpapiere, die man nur beobachtet (im Formular
-  „Auf die Watchlist“): mit aktuellem Kurs und heutiger Entwicklung. Antippen zeigt Kurs und Diagramm links,
-  „Ins Depot“ öffnet das Formular für Stückzahl und Einkaufskurs und nimmt das Wertpapier danach von der Watchlist.
-  Was unter Assets gewählt ist (Gesamt oder ein einzelnes Asset), zeigt die linke Seite: oben der **Gesamtwert** und
-  der **Gewinn/Verlust seit dem Kauf** in Euro und Prozent (aktueller Wert − Einkaufskurs × Stückzahl, bezogen auf den
-  Einkaufswert; nur Positionen mit Einkaufskurs). Beispiel: A 100 × 10 € → jetzt 15 €, B 50 × 10 € → jetzt 5 €:
-  Gesamtwert 1.750 €, Gewinn +250 € = +16,67 %. Darunter das **Diagramm** über Intraday, 1W, 1M, 3M, 1J, 3J, 5J
-  oder MAX – für ein Asset der Kurs in seiner Börsenwährung, für Gesamt der Wert aller Assets zusammen in Euro (mit
-  den heutigen Stückzahlen gerechnet, Kaufdaten sind nicht bekannt). Mit Maus oder Finger darüberfahren zeigt
-  Datum und Wert. Kurse in Dollar o. ä. werden mit dem Wechselkurs des jeweiligen Zeitpunkts umgerechnet.
-  Die Kurse kommen kostenlos und ohne Anmeldung von Yahoo Finance (je nach Börse leicht verzögert). Aktuelle Kurse
-  werden nur abgefragt, solange die Seite Finanzen zu sehen ist; der Server holt sie für alle Geräte zusammen
-  höchstens alle 4 Sekunden, den Verlauf je nach Zeitraum alle 1–60 Minuten.
+  limettengrün im Kalender und unter „Nächste 7 Tage“ (nur anzeigen – ändern weiter in Google). Einrichtung siehe unten.
+- **Nächste 7 Tage** (`kalender.js`): Dashboard-Karte mit allem, was von heute bis in 6 Tagen ansteht – je Eintrag
+  „Text · Tag“ (bei Terminen mit Uhrzeit).
+- **Finanzen** (`finanzen.js`, Diagramm in `diagramm.js`, Abruf in `server.py`): Das Depot kommt aus
+  **Parqet** – Käufe, Verkäufe und Dividenden pflegt man dort (Broker-Import oder von Hand), hier wird nichts mehr
+  eingetragen. Einrichtung siehe [Parqet verbinden](#parqet-verbinden). Links oben der **Gesamtwert** und der
+  **Gewinn/Verlust seit dem Kauf** in Euro und Prozent: aktueller Wert der offenen Positionen minus ihr Kaufpreis
+  (Konten zählen nicht mit, Dividenden und Verkäufe auch nicht). Beispiel: A gekauft für 1.000 €, jetzt 1.500 €,
+  B gekauft für 500 €, jetzt 250 €: Gewinn +250 € = +16,67 %. Darunter der **Wert des Depots** über 1T, 1W, 1M, 3M,
+  YTD, 1J, 3J, 5J oder MAX; darüber die Entwicklung im Zeitraum – Performance laut Parqet in Prozent und der Gewinn
+  in Euro (Kursgewinne + Verkäufe + Dividenden; beim Darüberfahren aufgeschlüsselt, dazu Gebühren, Steuern, TTWROR
+  und IZF). Mit Maus oder Finger über das Diagramm fahren zeigt Datum und Wert. Rechts jede **Position** (größte
+  zuerst) mit Kurs, Stückzahl, Wert und Gewinn seit Kauf; verkaufte Positionen fehlen. Bei mehreren freigegebenen
+  Portfolios zählen alle zusammen, bei jeder Position steht, in welchem sie liegt. Neu geholt wird beim Öffnen der
+  Seite und jede Minute, solange sie zu sehen ist; der Server fragt Parqet für alle Geräte zusammen höchstens einmal
+  pro Minute und Zeitraum.
 - **Shortcuts** (`shortcuts.js`): Eigene Seite (Menüpunkt „Shortcuts“) mit großen Kacheln, die Webseiten und
   Geräte im Heimnetz öffnen. Unten rechts **Shortcut hinzufügen** (Name und Adresse, z. B. `fritz.box` oder
   `http://192.168.178.1`) und **Shortcuts bearbeiten**: Dann öffnet ein Antippen der Kachel das Fenster zum Ändern
@@ -145,10 +140,12 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
 - **Notiz** (`notizen.js`): Freies Textfeld in der Karte „Notiz“ unten im Dashboard. Wird beim Tippen automatisch
   in der Datenbank gespeichert und gilt auf allen Geräten.
 - **Spotify** (`spotify.js`, Anmeldung in `server.py`): Einmal mit dem Spotify-Konto anmelden, dann steuern
-  alle Geräte dasselbe Konto – auch über `http://`. Der Player zeigt, was gerade läuft (großes Cover, Titel,
-  Fortschritt), rechts daneben die laufende Playlist bzw. das Album zum Durchscrollen – antippen spielt ab diesem
-  Titel (läuft nichts aus einer Playlist, steht dort die Warteschlange; ist die Karte sehr niedrig, z. B. am Tablet
-  quer, bleibt die Liste weg). Abspielen/Pause, vor/zurück, springen, Lautstärke und Wiedergabegerät wählen. Über „Musik“
+  alle Geräte dasselbe Konto – auch über `http://`. Der Player zeigt oben, was gerade läuft (großes Cover), rechts
+  daneben die laufende Playlist bzw. das Album zum Durchscrollen – antippen spielt ab diesem Titel (läuft nichts aus
+  einer Playlist, steht dort die Warteschlange; ist die Karte sehr niedrig, z. B. am Tablet quer, bleibt die Liste
+  weg; läuft gar nichts, steht dort nur eine Note). Darunter Titel und Künstler mit vor/zurück und dem
+  limettengrünen Abspielknopf, Fortschritt (springen), Wiedergabegerät und Lautstärke; ganz unten Name der Playlist
+  bzw. des Albums. Über „Musik“
   öffnet sich ein Fenster zum Suchen von Liedern und mit den eigenen Playlists. Ein gesuchtes Lied wird im
   zugehörigen Album weitergespielt. Einrichtung siehe unten.
 - **Einstellungen** (`einstellungsfenster.js`): Knopf unten in der Seitenleiste (nicht auf dem Handy), vier Reiter:
@@ -156,17 +153,17 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
     man, wie oft der Server das von selbst tut: alle 15 Minuten, 1× am Tag (nachts um 3 Uhr) oder aus.
   - **Persönliche Angaben:** Name für die Begrüßung und der Ort (Suche über Open-Meteo, nur Deutschland) für
     Wetter, Sonnenzeiten und Feiertage. Das Bundesland wird beim Ort vorgeschlagen und lässt sich ändern.
-  - **Intranet-Name:** steht oben links und im Browser-Tab.
+  - **Intranet-Name:** steht oben in der ausgeklappten Seitenleiste und im Browser-Tab.
   - **Kalender:** Google Kalender über die geheime iCal-Adresse verbinden und wieder entfernen (siehe unten).
   - **Sicherheit** (`sicherheit.js`): **PIN einschalten** – ab dann öffnen sich die Einstellungen nur mit einem
     5-stelligen PIN. Geprüft wird auf dem Server, in der Datenbank liegt nur ein Hash; nach 5 falschen Versuchen
     gibt es 5 Minuten Pause. **Konfiguration sperren** – auf den Seiten lässt sich dann nichts mehr einrichten:
-    Depot (Finanzen), Shortcuts und Spotify an-/abmelden. Die Knöpfe dafür
+    Parqet verbinden/trennen (Finanzen), Shortcuts und Spotify an-/abmelden. Die Knöpfe dafür
     verschwinden, und der Server lehnt solche Änderungen ab. Musik geht weiter.
     Ohne PIN kann jeder die Sperre in den Einstellungen wieder aufheben.
     **Finanzen sichern** – eigener PIN mit 6 bis 12 Ziffern (auch nur als Hash auf dem Server). Danach sind auf der
-    Seite Finanzen Gesamtwert, Gewinn in Euro, das Diagramm des ganzen Depots und bei jedem Asset Stückzahl und
-    Positionswert verschwommen. Über „Entsperren“ (oder Tippen auf die Zahlen) und den PIN werden sie auf diesem
+    Seite Finanzen Gesamtwert, Gewinn in Euro, das Diagramm des Depots und bei jeder Position Stückzahl, Wert und
+    Gewinn verschwommen. Über „Entsperren“ (oder Tippen auf die Zahlen) und den PIN werden sie auf diesem
     Gerät sichtbar – bis 5 Minuten lang nichts getan wird (eigene Uhr, unabhängig von der Rückkehr zum Dashboard).
     Die Eingabe braucht kein OK: Sobald der PIN vollständig ist, wird er geprüft. Ausschalten
     geht nur mit dem PIN der Finanzen. Das ist ein Sichtschutz: Die Zahlen kommen weiterhin vom Server.
@@ -176,13 +173,13 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
 
 ## Wo werden die Daten gespeichert?
 
-**Termine, Urlaube, Notizen, das Depot, die Shortcuts und die persönlichen Angaben** liegen in der Datenbank auf dem Server (`intranet.db`, im Container
+**Termine, Urlaube, Notizen, die Shortcuts und die persönlichen Angaben** liegen in der Datenbank auf dem Server (`intranet.db`, im Container
 unter `/data`, siehe [Installation auf Linux](#installation-auf-linux)). Jedes Gerät – PC, Tablet, Handy – sieht dieselben Einträge.
 
 - Jede Änderung erscheint sofort und wird an den Server geschickt. Die anderen Geräte sehen sie ebenfalls
   sofort (etwa eine halbe Sekunde nach dem Tippen): Jedes Gerät hält eine Anfrage beim Server offen, und der
   Server antwortet, sobald sich etwas ändert (`/api/daten?warten=1`).
-- Oben rechts zeigt eine Wolke den Stand: **grün „Synchron“** = alles in der Datenbank, **gelb
+- Oben rechts zeigt eine Wolke den Stand: **limettengrün „Synchron“** = alles in der Datenbank, **gelb
   „Offline“** = Server gerade nicht erreichbar. Die Änderungen sind dann im Browser gesichert und werden
   automatisch nachgeholt. **Grau „Nur lokal“** = Seite ohne Server geöffnet (z. B. mit Live Server).
 - Jeder Browser behält eine Kopie, damit die Seite sofort etwas zeigt. Die Kopie wird bei jedem Abgleich
@@ -191,8 +188,9 @@ unter `/data`, siehe [Installation auf Linux](#installation-auf-linux)). Jedes G
   an den Server. Termine und Urlaube kommen dazu, alte Notizen werden an die vorhandenen angehängt.
   Überschrieben wird nichts.
 
-Auch die **Spotify-Anmeldung** liegt auf dem Server und gilt für alle Geräte. Nur die
-zwischengespeicherten Wetterdaten und die gewählte **Auflösung** bleiben pro Gerät.
+Auch die **Parqet-Verbindung** und die **Spotify-Anmeldung** liegen auf dem Server und gelten für alle Geräte. Das
+Depot selbst liegt in Parqet; jeder Browser merkt sich nur den letzten Stand, damit nach dem Neuladen sofort etwas
+dasteht. Nur diese Kopie, die zwischengespeicherten Wetterdaten und die gewählte **Auflösung** bleiben pro Gerät.
 
 **Sicherung:** Den Daten-Ordner mit ins Backup nehmen – bei Docker Compose `daten/` neben der
 `docker-compose.yml`, ohne Docker `/var/lib/lokal-intranet-hub`, auf Unraid `/mnt/user/appdata/lokal-intranet-hub`.
@@ -207,15 +205,17 @@ Einträge ändern. Die Seite deshalb nicht ungeschützt ins Internet stellen.
 |---|---|
 | Kacheln auf der Seite „Shortcuts“ | auf der Seite selbst: „Shortcut hinzufügen“ / „Shortcuts bearbeiten“ |
 | Spotify-App (Client-ID, Client-Secret) | Container-Variablen `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` |
+| Parqet verbinden oder trennen | auf der Seite Finanzen (siehe [Parqet verbinden](#parqet-verbinden)) |
 | Name, Ort (Wetter, Sonne, Feiertage), Name des Intranets | Einstellungen → Persönliche Angaben / Intranet-Name |
 | Anzahl Tage in der Karte „Wetter“ | `WETTER_TAGE` in `src/js/einstellungen.js` |
-| Wie oft die Börsenkurse neu geholt werden | `LIVE_ALLE_SEK` (aktueller Kurs), `KURSE_ALLE_MIN` (Verlauf) in `src/js/einstellungen.js` |
+| Wie oft das Depot aus Parqet neu geholt wird | `FINANZEN_ALLE_SEK` in `src/js/einstellungen.js` (der Server fragt Parqet höchstens alle `PARQET_SEK` Sekunden, `server/server.py`) |
 | Uhrzeiten für Morgen / Mittag / Abend / Nacht | `ZEITEN` in `src/js/einstellungen.js` |
 | Begrüßungstexte | `GRUSS` in `src/js/einstellungen.js` |
 | Anzahl Tage in der Übersicht | `UEBERSICHT_TAGE` in `src/js/einstellungen.js` |
-| Farben (Hintergrund, Karten, Akzent-Blau) | Variablen in `:root` oben in `src/css/style.css` |
-| Haus im Bild „Mein Zuhause“ | `haus_tag.png` und `haus_nacht.png` in `src/assets/haus/` ersetzen – PNG mit Transparenz, beide gleich groß und deckungsgleich. Dachkante und Kamin erkennt die Seite selbst |
-| Blitze bei Gewitter an/aus | `BLITZ` in `src/js/einstellungen.js` |
+| Farben (Hintergrund, Karten, Akzent-Limette) | Variablen in `:root` oben in `src/css/style.css` |
+| Haus im Bild „Mein Zuhause“ | `haus.png` in `src/assets/haus/` ersetzen (PNG mit Transparenz), dann in `HAUS` in `src/js/einstellungen.js` Größe, Kamin und Wetterbereich anpassen |
+| Wann Rauch aus dem Kamin steigt | `RAUCH` in `src/js/einstellungen.js` (Temperatur und Monate) |
+| Blitz im Gewitter an/aus | `BLITZ` in `src/js/einstellungen.js` |
 
 ## Ausprobieren
 
@@ -242,8 +242,8 @@ Umgebungsvariablen setzen, z. B.
 **Anderes Wetter im Bild ansehen:** `?wetter=…` mit `sonne`, `teils`, `bewoelkt`, `nebel`, `wind`, `regen`,
 `starkregen`, `schneeregen`, `schnee`, `hagel` oder `gewitter` – auch zusammen mit `?zeit=…`, z. B.
 `http://127.0.0.1:8080/?zeit=2027-01-15T19:00&wetter=schnee` für eine verschneite Winternacht. Das gilt nur fürs
-Bild, die Kacheln zeigen weiter das echte Wetter. Das Bild liest die Dachkante aus dem Hausbild und braucht dafür
-einen Webserver (`server.py`, Live Server o. Ä.).
+Bild, die Kacheln zeigen weiter das echte Wetter. `?temperatur=…` setzt die Außentemperatur fürs Bild (Rauch aus
+dem Kamin), z. B. `?zeit=2027-07-15T13:00&wetter=sonne&temperatur=24` für einen Sommertag ohne Rauch.
 
 ## Google Kalender verbinden
 
@@ -259,6 +259,40 @@ Für weitere Kalender (z. B. Familie, Geburtstage) Schritte 2–4 wiederholen. D
 auf dem Server und gehen nie an den Browser. Wer sie kennt, kann den Kalender lesen. Gerät sie in falsche Hände,
 in Google unter derselben Stelle **Zurücksetzen** wählen und die neue Adresse verbinden.
 Neue Termine in Google erscheinen mit etwas Verzögerung (Google aktualisiert die iCal-Datei nicht sofort).
+
+## Parqet verbinden
+
+Das Depot kommt über die **Parqet Connect API**. Dafür braucht es eine eigene, private **Integration** im Parqet
+Developer Hub – kostenlos, ohne Client-Secret. Der Server meldet sich damit einmal an und liest danach nur
+(Berechtigung `portfolio:read`); ändern kann er in Parqet nichts.
+
+### Einmalig im Parqet Developer Hub
+
+1. Auf <https://developer.parqet.com/console> mit dem Parqet-Konto anmelden → **Integrations** → neue Integration.
+   - Name und Logo: beliebig, z. B. „Intranet“ – das sieht man beim Freigeben in Parqet.
+   - Berechtigung: **read** genügt.
+   - **Redirect-URL:** die Adresse, die auf der Seite Finanzen unter Schritt 2 steht – also die Adresse der Startseite
+     mit `/parqet/callback` dahinter, z. B. `http://192.168.178.50:8080/parqet/callback`. Genau so eintragen, ohne
+     Schrägstrich am Ende. Für mehrere Adressen (PC, Tablet, `localhost` beim Ausprobieren) alle eintragen.
+2. Die **Client-ID** der Integration kopieren.
+
+Die Integration bleibt privat: Freigeben lässt sie sich nur für das eigene Parqet-Konto.
+
+### Verbinden (einmal, an einem beliebigen Gerät)
+
+1. Auf der Startseite zur Seite **Finanzen** → rechts Client-ID eintragen (die Redirect-URL steht schon da) →
+   **Mit Parqet verbinden**.
+2. Bei Parqet anmelden, die **Portfolios auswählen**, die das Intranet sehen darf, und bestätigen.
+3. Parqet leitet zurück zur Startseite, die Seite Finanzen zeigt das Depot – auf allen Geräten.
+
+**Wenn Parqet die Adresse des Servers nicht als Redirect-URL annimmt** (z. B. weil sie mit `http://` und einer IP
+beginnt): im Developer Hub `http://127.0.0.1:8888/callback` eintragen und auf der Seite Finanzen dieselbe Adresse
+unter Schritt 2. Nach der Anmeldung öffnet sich dann eine Fehlerseite („127.0.0.1 … nicht erreichbar“) – das ist
+richtig so: deren Adresse aus der Adresszeile kopieren und auf der Seite Finanzen einfügen (wie bei Spotify).
+
+Der Zugang (Refresh-Token) liegt nur in der Datenbank auf dem Server und geht nie an den Browser. **Trennen** oben
+rechts auf der Seite Finanzen löscht ihn; Client-ID und Redirect-URL bleiben fürs nächste Verbinden stehen. Läuft
+der Zugang ab oder wird er in Parqet entzogen, zeigt die Seite das an und bietet wieder „Mit Parqet verbinden“.
 
 ## Spotify einrichten
 
@@ -439,6 +473,7 @@ Lokal mit `python3 server/server.py` gibt es keine Updates, solange `UPDATE_REPO
   Containers löscht also nichts.
 - **Spotify** funktioniert auch unter einer Adresse wie `http://192.168.178.50` – die Anmeldung läuft über den
   Server (siehe „Spotify einrichten“).
+- **Parqet** ebenso – der Server holt das Depot, der Browser fragt nur den Server (siehe „Parqet verbinden“).
 - **Feste Adresse:** Damit Tablet und Lesezeichen den Hub immer finden, dem Rechner im Router eine feste IP geben
   (FritzBox: **Heimnetz → Netzwerk → Gerät bearbeiten → Diesem Netzwerkgerät immer die gleiche IPv4-Adresse
   zuweisen**).
