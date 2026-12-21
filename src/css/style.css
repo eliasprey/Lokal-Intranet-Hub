@@ -154,8 +154,8 @@ input[type=range] { accent-color: var(--accent); padding: 0; border: none; backg
 .empty { color: var(--muted); font-size: 13px; padding: 4px 2px; }
 
 /* ================= Dashboard ================= */
-/* Kacheln oben, Mitte (Bild + Spotify) : unten (Wetter, Nächste 7 Tage, Notiz) = 2,6 : 1 */
-.dash { display: grid; grid-template-rows: auto minmax(300px, 2.6fr) minmax(180px, 1fr); gap: 16px; }
+/* Kacheln oben, Mitte (Bild + Spotify) : unten (Wetter, Nächste 7 Tage, Notiz) = 2 : 1 */
+.dash { display: grid; grid-template-rows: auto minmax(280px, 2fr) minmax(200px, 1fr); gap: 16px; }
 
 /* Kacheln oben */
 .kacheln { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
@@ -174,7 +174,7 @@ input[type=range] { accent-color: var(--accent); padding: 0; border: none; backg
 .dash-mitte > .spotify { min-height: 0; display: flex; flex-direction: column; }
 
 /* Bild „Mein Zuhause“ (zuhause.js): ohne Kartenrahmen, das Haus steht frei auf dem Hintergrund */
-.zuhause { position: relative; min-height: 300px; border-radius: 20px; overflow: hidden; container-type: inline-size; }
+.zuhause { position: relative; min-height: 280px; border-radius: 20px; overflow: hidden; container-type: inline-size; }
 .zuhause::before { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: radial-gradient(ellipse at 54% 76%, #d9ff680d, transparent 54%); }
 /* Fläche fürs Haus; darin die Bühne genau so groß wie das Bild (wie object-fit: contain, unten mittig). Der Himmel dahinter
@@ -678,7 +678,7 @@ form.es-reiter { padding-top: 16px; border-top: 1px solid var(--linie); }
   .kachel { grid-column: span 2; }
   .kachel:nth-child(n+4) { grid-column: span 3; }
   .dash-mitte { grid-template-columns: minmax(0, 1fr); }
-  .zuhause { aspect-ratio: 16 / 10; min-height: 340px; max-height: 560px; }
+  .zuhause { aspect-ratio: 2 / 1; min-height: 300px; max-height: 470px; }
   .sp-oben { flex: none; height: 300px; }
   .anstehend-karte { min-height: 220px; }
   .dash-unten { grid-template-columns: minmax(0, 1fr); }   /* Wetter, Nächste 7 Tage und Notiz untereinander, je über die ganze Breite */
@@ -716,7 +716,7 @@ form.es-reiter { padding-top: 16px; border-top: 1px solid var(--linie); }
   .kacheln .kachel { grid-column: auto; padding: 10px; }
   .kacheln .kachel:last-child { grid-column: span 2; }
   .kachel b { font-size: 19px; }
-  .zuhause { aspect-ratio: auto; height: 340px; min-height: 0; }
+  .zuhause { aspect-ratio: auto; height: 300px; min-height: 0; }
   .sp-oben { height: 470px; flex-direction: column; }      /* Handy: Cover über der Playlist */
   .sp-cover { width: min(55cqw, 220px); height: min(55cqw, 220px); align-self: center; }
   .dash { gap: 12px; }
