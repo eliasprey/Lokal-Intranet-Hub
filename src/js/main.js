@@ -3,10 +3,11 @@ import { daten, beiAenderung, beiStatus } from './speicher.js';
 import { $ } from './hilfen.js';
 import { starteUhr } from './uhr.js';
 import { render, starteKalender } from './kalender.js';
-import { starteNotizen } from './notizen.js';
 import { starteShortcuts } from './shortcuts.js';
 import { starteFinanzen } from './finanzen.js';
+import { starteAnker } from './anker.js';
 import { starteSolar } from './solar.js';
+import { starteBalkon } from './balkon.js';
 import { starteWetter } from './wetter.js';
 import { starteSpotify } from './spotify.js';
 import { starteSeiten } from './seiten.js';
@@ -30,9 +31,10 @@ function zeigeHub() {
 }
 zeigeHub();
 beiAenderung(zeigeHub);
-starteNotizen();
 starteFinanzen();
+starteAnker();
 starteSolar();
+starteBalkon();
 starteShortcuts();
 starteWetter();
 starteSpotify();

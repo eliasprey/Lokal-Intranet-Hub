@@ -154,7 +154,7 @@ input[type=range] { accent-color: var(--accent); padding: 0; border: none; backg
 .empty { color: var(--muted); font-size: 13px; padding: 4px 2px; }
 
 /* ================= Dashboard ================= */
-/* Kacheln oben, Mitte (Bild + Spotify) : unten (Wetter, Nächste 7 Tage, Notiz) = 2 : 1 */
+/* Kacheln oben, Mitte (Bild + Spotify) : unten (Wetter, Nächste 7 Tage, Balkonkraftwerk) = 2 : 1 */
 .dash { display: grid; grid-template-rows: auto minmax(280px, 2fr) minmax(200px, 1fr); gap: 16px; }
 
 /* Kacheln oben */
@@ -244,6 +244,28 @@ input[type=range] { accent-color: var(--accent); padding: 0; border: none; backg
 @keyframes h-wehen { from { transform: translateX(0); } to { transform: translateX(var(--rx, 30px)); } }
 @keyframes h-puff { 0% { transform: scale(.55); opacity: 0; } 6% { opacity: .5; } 55% { opacity: .28; } 100% { transform: scale(3.3); opacity: 0; } }
 
+/* Kabel des Balkonkraftwerks vor dem Haus (balkon.js): das Kabel liegt immer da, solange Anker verbunden ist; fließt Strom,
+   leuchtet es und Striche laufen in Fließrichtung – limettengrün vom Sonnenstrom, gelb aus dem Akku. --t = Dauer eines Strichs */
+.strom { overflow: visible; pointer-events: none; opacity: 0; transition: opacity 1.2s ease; }
+.zuhause .haus.da ~ .strom.da { opacity: 1; }
+.strom path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.k-teil { --k: var(--accent); }
+.k-teil.akku { --k: var(--termin); }
+.k-kabel { stroke: #1a201d; stroke-width: 3.2; }
+.k-schein, .k-fluss { stroke: var(--k); opacity: 0; transition: opacity .8s ease, stroke .8s ease; }
+.k-schein { stroke-width: 7; }
+.k-fluss { stroke-width: 2.4; stroke-dasharray: 5 11; animation: k-fluss var(--t, 1s) linear infinite; }
+.k-teil.an .k-schein { opacity: .22; }
+.k-teil.an .k-fluss { opacity: 1; }
+.k-dose rect { fill: #c9cfc9; stroke: #1a201d; stroke-width: 1; }
+.k-dose circle { fill: #1a201d; }
+.k-led { fill: #3a443e; transition: fill .8s ease; }
+.k-led.laedt { fill: var(--accent); animation: k-led 2.4s ease-in-out infinite; }
+.k-led.entlaedt { fill: var(--termin); animation: k-led 2.4s ease-in-out infinite; }
+.strom.ruht * { animation-play-state: paused; }   /* Dashboard nicht zu sehen */
+@keyframes k-fluss { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
+@keyframes k-led { 50% { opacity: .35; } }
+
 /* Uhr oben links im Bild: Stunden, Minuten und Sekunden in einer Zeile, jede Ziffer rollt beim Wechsel */
 .uhr-zeit { display: flex; align-items: baseline; font: 600 31px/1.1 var(--schrift-titel); letter-spacing: -.05em;
   font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
@@ -273,9 +295,11 @@ input[type=range] { accent-color: var(--accent); padding: 0; border: none; backg
   background: linear-gradient(145deg, #242d28, #1c241f); container-type: size; }
 .sp-cover { flex: none; width: min(100cqh, 45cqw); height: min(100cqh, 45cqw); border-radius: 10px; object-fit: cover;
   background: #2a332e; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
-.sp-note { display: none; }
+.sp-logo { display: none; }
 .spotify.leer .sp-cover, .spotify.leer .sp-playlist-liste { display: none; }
-.spotify.leer .sp-note { position: absolute; inset: 0; display: grid; place-items: center; font-size: 28px; color: var(--accent); }
+/* Läuft nichts: das Spotify-Logo (Ecken durchsichtig) mittig, so groß es die Fläche zulässt */
+.spotify.leer .sp-logo { display: block; margin: auto; width: min(88cqh, 88cqw); height: min(88cqh, 88cqw);
+  filter: drop-shadow(0 10px 30px rgba(0,0,0,.35)); }
 .sp-playlist-liste { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-right: 4px; }
 .sp-zeile { flex: none; display: grid; grid-template-columns: 26px 40px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%;
   min-height: 0; padding: 6px 8px; border-radius: 10px; border-color: transparent; background: none; text-align: left; font-weight: 400; }
@@ -333,7 +357,7 @@ button.sp-zeile:active { background: #2c3630; }
 .sp-meldung { margin-top: 6px; font-size: 12px; color: var(--minus); }
 .sp-meldung:empty { display: none; }
 
-/* Unten: Wetter, Nächste 7 Tage, Notiz */
+/* Unten: Wetter, Nächste 7 Tage, Balkonkraftwerk */
 .dash-unten { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; }
 .dash-unten > .karte { display: flex; flex-direction: column; min-height: 0; }
 
@@ -370,11 +394,29 @@ button.sp-zeile:active { background: #2c3630; }
 .a-text small { font-size: 13px; color: var(--fade); }
 .a-text small::before { content: " · "; }
 
-/* Notiz: das Textfeld füllt die Karte, langer Text scrollt; „Gespeichert“ blinkt kurz nach dem Tippen auf */
-#notizText { flex: 1; min-height: 0; width: 100%; resize: none; overflow-y: auto; font-size: 15px; line-height: 1.45;
-  padding: 10px 14px; border-radius: 10px; background: var(--karte-hell); border: 1px solid var(--linie); }
-#notizStatus { opacity: 0; transition: opacity .4s; }
-#notizStatus.on { opacity: 1; }
+/* Balkonkraftwerk (balkon.js): drei Zeilen – Symbol, Name mit Nebentext, Wert rechts. Antippen öffnet die Seite Solar. */
+.balkon-karte { cursor: pointer; container-type: inline-size; transition: border-color .2s; }
+@media (hover: hover) { .balkon-karte:hover { border-color: #45524a; } }
+.balkon-zeilen { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.balkon-zeile { flex: 1; min-height: 0; display: flex; align-items: center; gap: 12px; padding: 6px 14px 6px 8px; border-radius: 12px;
+  background: var(--karte-hell); }
+.balkon-zeile > div { flex: 1; min-width: 0; }
+.balkon-zeile small { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.balkon-zeile div > span { display: block; font-size: 12px; color: var(--fade); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.balkon-zeile div > span:empty { display: none; }
+.balkon-zeile div > span.warnung { color: var(--termin); }
+.balkon-zeile > b { flex: none; font: 650 22px/1.2 var(--schrift-titel); letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#balkonJetzt > b { color: var(--accent); }
+.b-icon { flex: none; width: 34px; height: 34px; padding: 8px; border-radius: 11px; display: grid; place-items: center;
+  color: var(--accent); background: var(--bubble); }
+.b-icon svg { width: 100%; height: 100%; }
+.balkon-zeile .sol-balken { height: 4px; margin-top: 5px; max-width: 160px; }
+.balkon-hinweis { flex: 1; display: grid; place-items: center; text-align: center; font-size: 14px; color: var(--muted); }
+@container (max-width: 300px) {
+  .balkon-zeile { gap: 10px; padding-left: 10px; }
+  .b-icon { display: none; }
+  .balkon-zeile > b { font-size: 19px; }
+}
 
 /* ================= Shortcuts ================= */
 .netz { display: flex; }
@@ -426,17 +468,28 @@ button.sp-zeile:active { background: #2c3630; }
 .sol-rechts .karte-kopf button { min-height: 0; font-size: 12px; padding: 4px 11px; }
 .sol-inhalt { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .sol-zwischen { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--fade); }
-/* Ertrag je Tag als Säulen, heute limettengrün */
+/* Ertrag je Tag als Säulen; antippen zeigt den Tag links im Verlauf, der gezeigte Tag ist limettengrün */
 .sol-tage { flex: 1 0 190px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }   /* füllt den freien Platz */
 .sol-tage > .empty { grid-column: 1 / -1; }
-.sol-tag { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+button.sol-tag { min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 0 4px;
+  font: inherit; color: inherit; background: none; border: none; border-radius: 10px; }
+@media (hover: hover) { button.sol-tag:hover { background: rgba(255, 255, 255, .03); } button.sol-tag:hover .sol-saeule i { background: rgba(217, 255, 104, .6); } }
 .sol-tag span { font-size: 12px; color: var(--muted); }
 .sol-saeule { flex: 1; width: 100%; max-width: 38px; display: flex; align-items: flex-end; padding-top: 22px; }   /* oben Platz für den Wert */
 .sol-saeule i { position: relative; display: block; width: 100%; border-radius: 6px 6px 3px 3px; background: rgba(217, 255, 104, .38); }
 .sol-saeule small { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 5px;
   font-size: 12px; font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sol-tag.heute small, .sol-tag.heute span { color: var(--text); font-weight: 600; }
-.sol-tag.heute .sol-saeule i { background: var(--accent); }
+.sol-tag.gewaehlt small, .sol-tag.gewaehlt span { color: var(--text); font-weight: 600; }
+.sol-tag.gewaehlt .sol-saeule i, button.sol-tag.gewaehlt:hover .sol-saeule i { background: var(--accent); }
+/* Über dem Verlauf: Ertrag, Ø pro Stunde mit Ertrag, Spitze des gezeigten Tags; daneben ‹ Heute › */
+.sol-tagwahl button { min-height: 0; min-width: 38px; padding: 4px 12px; font-size: 13px; }
+.sol-tagwahl button[aria-label] { font-size: 18px; line-height: 1.1; }   /* ‹ › */
+.sol-tagwerte { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.sol-tagwerte > div { min-width: 0; padding: 8px 12px; border-radius: 12px; background: var(--karte-hell); }
+.sol-tagwerte small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sol-tagwerte b { display: block; font: 650 19px/1.3 var(--schrift-titel); letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sol-tagwerte span { display: block; min-height: 1.4em; font-size: 12px; color: var(--fade); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#solTagErzeugt b { color: var(--accent); }
 .sol-gesamt { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .sol-summe { min-width: 0; padding: 10px 12px; border-radius: 14px; background: var(--karte-hell); }
 .sol-summe small { display: block; font-size: 12px; color: var(--muted); }
@@ -755,7 +808,7 @@ form.es-reiter { padding-top: 16px; border-top: 1px solid var(--linie); }
   .zuhause { aspect-ratio: 2 / 1; min-height: 300px; max-height: 470px; }
   .sp-oben { flex: none; height: 300px; }
   .anstehend-karte { min-height: 220px; }
-  .dash-unten { grid-template-columns: minmax(0, 1fr); }   /* Wetter, Nächste 7 Tage und Notiz untereinander, je über die ganze Breite */
+  .dash-unten { grid-template-columns: minmax(0, 1fr); }   /* Wetter, Nächste 7 Tage und Balkonkraftwerk untereinander, je über die ganze Breite */
   .dash-unten > .karte { min-height: 240px; }
   .netz, .smarthome { align-items: flex-start; }    /* Karte so hoch wie ihr Inhalt, die Seite scrollt */
   .fin, .sol { display: flex; flex-direction: column; }
@@ -800,6 +853,10 @@ form.es-reiter { padding-top: 16px; border-top: 1px solid var(--linie); }
   .sol-werte { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .sol-wert { padding: 10px 12px; }
   .sol-wert b { font-size: 22px; }
+  .sol-tagwerte { gap: 6px; }
+  .sol-tagwerte > div { padding: 8px 10px; }
+  .sol-tagwerte b { font-size: 17px; }
+  .sol-tagwerte span { white-space: normal; }     /* „über 9 Stunden mit Ertrag“ darf umbrechen */
   .chart-karte .chart { height: 240px; }
   .zeitraeume { width: 100%; justify-content: space-between; gap: 0; }
   .zeitraeume button { padding: 4px 6px; font-size: 12px; }

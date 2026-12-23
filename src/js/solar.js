@@ -1,73 +1,30 @@
-/* Solar: die Anker Solarbank. Der Server (server.py) holt die Werte aus der Anker-Cloud – dieselben, die die Anker-App zeigt.
+/* Solar: die Anker Solarbank. Der Server (server.py) holt die Werte aus der Anker-Cloud – dieselben, die die Anker-App zeigt;
+   abgerufen wird gemeinsam mit dem Dashboard (anker.js).
    Links oben die Werte von jetzt: Solarleistung, Akku (Ladestand, lädt/entlädt), was die Solarbank ins Haus gibt und – mit
-   Smart Meter oder Shelly – Hausverbrauch und Netz. Darunter die Solarleistung heute als Verlauf, rechts der Ertrag der
-   letzten 7 Tage, die Summen seit der Inbetriebnahme und die Geräte.
-   Noch nicht verbunden: rechts „Mit Anker verbinden“ (E-Mail, Passwort und Land des Anker-Kontos). Neu geholt wird beim
-   Öffnen der Seite und jede Minute, solange sie zu sehen ist (SOLAR_ALLE_SEK); der Server fragt Anker für alle Geräte
-   zusammen höchstens einmal pro Minute. */
-import { SOLAR_ALLE_SEK } from './einstellungen.js';
+   Smart Meter oder Shelly – Hausverbrauch und Netz. Darunter die Solarleistung eines Tages als Verlauf mit Ertrag, Spitze und
+   dem Ertrag pro Stunde, gemittelt nur über die Stunden mit Sonne. Mit ‹ › oder einer Säule rechts blättert man durch die Tage
+   (api/anker/tag). Rechts der Ertrag der letzten 7 Tage, die Summen seit der Inbetriebnahme und die Geräte.
+   Noch nicht verbunden: rechts „Mit Anker verbinden“ (E-Mail, Passwort und Land des Anker-Kontos). */
 import { $, key, parseKey } from './hilfen.js';
-import { daten, beiAenderung, beiStatus } from './speicher.js';
+import { daten, beiAenderung } from './speicher.js';
+import { anker, anlage, waehleAnlage, beiAnker, RUHT_W, zahl, watt, kwh, uhrzeit, akkuText } from './anker.js';
 import { diagramm } from './diagramm.js';
 import { gesperrt } from './sicherheit.js';
 
-const STORE = 'intranet.anker.stand.v1';           // letzter Stand, damit nach dem Neuladen sofort etwas dasteht
-const STORE_A = 'intranet.solar.anlage.v1';        // gewählte Anlage, wenn das Konto mehrere hat (nur auf diesem Gerät)
-const RUHT_W = 5;                                  // darunter gilt der Akku als ruhend (Messrauschen)
+const TAGE_ZURUECK = 399;                          // so weit zurück blättern (der Server liefert 400 Tage)
+const ZURUECK_NACH_MS = 5 * 60_000;                // so lange nach dem letzten Blättern zeigt die Seite beim Öffnen wieder heute
 
-/* stand = Antwort von api/anker/stand: { stand, anlagen: [...] } (Felder siehe server.py, ak_szene) */
-let stand = null, zeit = 0, fehler = '', ohneServer = false, anlageId = '';
-try { const s = JSON.parse(localStorage.getItem(STORE)); if (s?.d?.anlagen) { stand = s.d; zeit = s.zeit; } } catch (e) {}
-try { anlageId = localStorage.getItem(STORE_A) || ''; } catch (e) {}
-const vergessen = () => { stand = null; zeit = 0; fehler = ''; try { localStorage.removeItem(STORE); } catch (e) {} };
-const anlage = () => (stand?.anlagen || []).find(a => a.id === anlageId) || stand?.anlagen?.[0] || null;
-
-/* ================= Zahlen ================= */
-const zahl = (n, stellen = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen });
-const watt = w => (Math.abs(w) >= 10000 ? zahl(w / 1000, 1) + ' kW' : zahl(Math.round(w)) + ' W');
-const kwh = k => zahl(k, k >= 100 ? 0 : k >= 10 ? 1 : 2) + ' kWh';
 const da = v => v != null;
 const datum = (sek, o) => new Date(sek * 1000).toLocaleString('de-DE', o);
-function uhrzeit(sek) {                                // heute nur die Uhrzeit, sonst mit Datum
-  const d = new Date(sek * 1000);
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
-    : datum(sek, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
 const sekunden = (tag, hm) => { const d = parseKey(tag), [h, m] = hm.split(':').map(Number); d.setHours(h, m, 0, 0); return d.getTime() / 1000; };
-function akkuText(a) {                                 // was der Akku gerade tut
-  if (!da(a.akku)) return '';
-  if (a.akku > RUHT_W) return 'lädt mit ' + watt(a.akku) + (a.netzLaden > RUHT_W ? ' · davon aus dem Netz ' + watt(a.netzLaden) : '');
-  if (a.akku < -RUHT_W) return 'entlädt mit ' + watt(-a.akku);
-  return a.ladestand >= 99 ? 'voll' : 'ruht';
-}
-
-/* ================= Abrufen ================= */
-let laedt = false;
-async function holen(erzwingen = false) {
-  if (!daten.anker.verbunden || laedt) return;
-  if (!erzwingen && stand && Date.now() - zeit < SOLAR_ALLE_SEK * 800) return;
-  laedt = true;
-  if (!stand) zeige();                               // „wird geladen …“
-  try {
-    const r = await fetch('api/anker/stand', { cache: 'no-store' });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.fehler || 'Fehler ' + r.status);
-    stand = d; zeit = Date.now(); fehler = '';
-    try { localStorage.setItem(STORE, JSON.stringify({ zeit, d })); } catch (e) {}
-  } catch (e) {
-    fehler = e.message;                              // Verbindung abgelehnt: der Server meldet es allen Geräten (daten.anker)
-  } finally {
-    laedt = false;
-  }
-  zeige();
-}
+const plusTage = (tag, n) => { const d = parseKey(tag); d.setDate(d.getDate() + n); return key(d); };
+const wh = w => (w >= 1000 ? kwh(w / 1000) : zahl(Math.round(w)) + ' Wh');
 
 /* ================= Anzeigen ================= */
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 function zeige() {
-  const verbunden = daten.anker.verbunden, a = verbunden ? anlage() : null;
+  const verbunden = daten.anker.verbunden, a = verbunden ? anlage() : null, { stand, fehler } = anker;
   $('solTitel').textContent = a?.name || 'Solarbank';
   $('solStand').textContent = !verbunden ? '' : fehler ? 'Anker gerade nicht erreichbar'
     : a ? 'Stand ' + uhrzeit(a.aktualisiert || stand.stand) + ' · Anker' : '';
@@ -77,16 +34,16 @@ function zeige() {
   zeigeJetzt(a);
   zeigeEinrichten();
   zeigeRechts(a);
-  zeichneChart(a);
+  zeigeTag(a);
 }
 
 /* Mehrere Anlagen im Konto: Knöpfe zum Umschalten im Kopf der Karte */
 function zeigeAnlagen() {
-  const liste = daten.anker.verbunden ? stand?.anlagen || [] : [], box = $('solAnlagen'), aktiv = anlage()?.id;
+  const liste = daten.anker.verbunden ? anker.stand?.anlagen || [] : [], box = $('solAnlagen'), aktiv = anlage()?.id;
   box.hidden = liste.length < 2;
   box.replaceChildren(...(liste.length < 2 ? [] : liste.map(a => {
     const b = el('button', a.id === aktiv ? 'on' : '', a.name);
-    b.onclick = () => { anlageId = a.id; try { localStorage.setItem(STORE_A, a.id); } catch (e) {} zeige(); };
+    b.onclick = () => waehleAnlage(a.id);
     return b;
   })));
 }
@@ -126,10 +83,10 @@ function zeigeJetzt(a) {
   }
 }
 
-/* ---- Rechts: letzte 7 Tage, Summen seit Inbetriebnahme, Geräte ---- */
+/* ---- Rechts: letzte 7 Tage (antippen = diesen Tag im Verlauf zeigen), Summen seit Inbetriebnahme, Geräte ---- */
 function zeigeRechts(a) {
   if (!daten.anker.verbunden) return;
-  const e = a?.energie?.tage?.length ? a.energie : null;
+  const { stand, fehler } = anker, e = a?.energie?.tage?.length ? a.energie : null;
   $('solTageSumme').textContent = e ? 'zusammen ' + kwh(e.tage.reduce((s, t) => s + t[1], 0)) : '';
   const tage = $('solTage');
   if (!e) {
@@ -137,15 +94,18 @@ function zeigeRechts(a) {
       : !a ? 'In diesem Anker-Konto ist keine Anlage.' : a.energieFehler ? 'Ertrag gerade nicht abrufbar – ' + a.energieFehler
       : 'Wird geladen …'));
   } else {
-    const max = Math.max(...e.tage.map(t => t[1]), 0.1), heute = key(new Date());
-    tage.replaceChildren(...e.tage.map(([tag, w]) => {
-      const d = parseKey(tag), spalte = el('div', 'sol-tag' + (tag === heute ? ' heute' : ''));
-      spalte.title = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + ': ' + kwh(w);
+    const max = Math.max(...e.tage.map(t => t[1]), 0.1), heute = key(new Date()), gezeigt = tag || heute;
+    tage.replaceChildren(...e.tage.map(([t, w]) => {
+      const d = parseKey(t), spalte = el('button', 'sol-tag' + (t === gezeigt ? ' gewaehlt' : ''));
+      spalte.type = 'button';
+      spalte.title = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + ': ' + kwh(w) + ' – Verlauf zeigen';
+      spalte.setAttribute('aria-pressed', String(t === gezeigt));
+      spalte.onclick = () => waehleTag(t);
       const saeule = el('div', 'sol-saeule'), b = el('i');
       b.style.height = Math.max(w > 0 ? 2 : 0, w / max * 100) + '%';
       b.append(el('small', '', zahl(w, w >= 10 ? 1 : 2)));   // Wert direkt über der Säule
       saeule.append(b);
-      spalte.append(saeule, el('span', '', tag === heute ? 'heute' : d.toLocaleDateString('de-DE', { weekday: 'short' })));
+      spalte.append(saeule, el('span', '', t === heute ? 'heute' : d.toLocaleDateString('de-DE', { weekday: 'short' })));
       return spalte;
     }));
   }
@@ -178,37 +138,108 @@ function zeigeRechts(a) {
   $('solGeraete').replaceChildren(...(zeilen.length ? zeilen : [el('div', 'empty', a ? 'Keine Solarbank in dieser Anlage.' : '–')]));
 }
 
-/* ================= Diagramm: Solarleistung heute ================= */
+/* ================= Ein Tag: Verlauf, Ertrag, Ø pro Stunde mit Ertrag, Spitze ================= */
+let tag = '', gewaehltUm = 0;                       // gezeigter Tag 'JJJJ-MM-TT', '' = heute
+const tagDaten = new Map();                        // 'Anlage|JJJJ-MM-TT' → { zeit, d, fehler } für vergangene Tage
+
+function waehleTag(t) {
+  const heute = key(new Date());
+  tag = t >= heute ? '' : t < plusTage(heute, -TAGE_ZURUECK) ? plusTage(heute, -TAGE_ZURUECK) : t;
+  gewaehltUm = Date.now();
+  zeige();
+}
+
+/* Vergangene Tage holt api/anker/tag; was schon da ist, gilt eine halbe Stunde (ein Fehler: eine Minute) */
+async function tagHolen(id, t) {
+  const k = id + '|' + t, alt = tagDaten.get(k);
+  if (alt && (alt.laedt || Date.now() - alt.zeit < (alt.fehler ? 60_000 : 30 * 60_000))) return;
+  tagDaten.set(k, { ...alt, laedt: true });
+  let neu;
+  try {
+    const r = await fetch(`api/anker/tag?anlage=${encodeURIComponent(id)}&datum=${t}`, { cache: 'no-store' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.fehler || 'Fehler ' + r.status);
+    neu = { zeit: Date.now(), d, fehler: '' };
+  } catch (e) {
+    neu = { zeit: Date.now(), d: alt?.d, fehler: e.message };
+  }
+  if (!daten.anker.verbunden) return;              // inzwischen getrennt
+  tagDaten.set(k, neu);
+  if (tagDaten.size > 60) tagDaten.delete(tagDaten.keys().next().value);   // nicht endlos sammeln
+  if (anlage()?.id === id && tag === t) zeigeTag(anlage());
+}
+
+/* Ertrag je Stunde: Mittel der Leistung in dieser Stunde (W) = Ertrag der Stunde (Wh). Zählen nur Stunden mit Sonne. */
+function stunden(verlauf) {
+  const je = new Map();
+  verlauf.forEach(([hm, w]) => { const s = je.get(hm.slice(0, 2)) || [0, 0]; s[0] += w; s[1]++; je.set(hm.slice(0, 2), s); });
+  return [...je.values()].map(([summe, n]) => summe / n).filter(w => w >= RUHT_W);
+}
+
 let chart = null;
 const achse = sek => [new Date(sek * 1000).getHours(), datum(sek, { hour: '2-digit', minute: '2-digit' })];
 const zeitText = sek => datum(sek, { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
 
-function zeichneChart(a) {
+function tagWert(id, gross, klein = '') {
+  $(id).querySelector('b').textContent = gross;
+  $(id).querySelector('span').textContent = klein;
+}
+
+function zeigeTag(a) {
   if (!chart) return;
-  const kopf = $('solHeute');
-  kopf.textContent = '';
-  if (!daten.anker.verbunden) return chart.meldung(ohneServer ? 'Die Solarbank braucht den Server (server/server.py).'
+  const heute = key(new Date()), t = tag && tag < heute ? tag : heute, istHeute = t === heute;
+  const d = parseKey(t), gestern = t === plusTage(heute, -1);
+  $('solTagTitel').textContent = 'Solarleistung ' + (istHeute ? 'heute' : gestern ? 'gestern'
+    : 'am ' + d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long',
+      ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) }));
+  const verbunden = daten.anker.verbunden;
+  $('solTagWahl').hidden = !verbunden;
+  $('solTagWeiter').disabled = istHeute;
+  $('solTagHeute').hidden = istHeute;
+  $('solTagZurueck').disabled = t <= plusTage(heute, -TAGE_ZURUECK);
+  ['solTagErzeugt', 'solTagSchnitt', 'solTagSpitze'].forEach(id => tagWert(id, '–'));
+  $('solTagWerte').hidden = !verbunden;
+
+  if (!verbunden) return chart.meldung(anker.ohneServer ? 'Die Solarbank braucht den Server (server/server.py).'
     : 'Noch nicht mit Anker verbunden – rechts einrichten.');
-  const e = a?.energie?.datum === key(new Date()) ? a.energie : null;   // nach Mitternacht: gestern ist nicht „heute“
-  if (!e) return chart.meldung(!stand ? (fehler ? 'Gerade nicht abrufbar – ' + fehler : 'Wird geladen …')
-    : !a ? 'In diesem Anker-Konto ist keine Anlage.'
-    : a.energieFehler ? 'Verlauf gerade nicht abrufbar – ' + a.energieFehler : 'Verlauf wird geladen …');
-  let punkte = e.verlauf.map(([hm, w]) => [sekunden(e.datum, hm), w]);
-  const erster = punkte.findIndex(p => p[1] > 0);
+  if (!a) return chart.meldung(!anker.stand ? (anker.fehler ? 'Gerade nicht abrufbar – ' + anker.fehler : 'Wird geladen …')
+    : 'In diesem Anker-Konto ist keine Anlage.');
+
+  let e, fehler = '';
+  if (istHeute) {
+    e = a.energie?.datum === heute ? a.energie : null;   // nach Mitternacht: gestern ist nicht „heute“
+    fehler = a.energieFehler;
+  } else {
+    tagHolen(a.id, t);
+    const x = tagDaten.get(a.id + '|' + t);
+    e = x?.d; fehler = x?.fehler;
+  }
+  if (!e) return chart.meldung(fehler ? 'Verlauf gerade nicht abrufbar – ' + fehler : 'Verlauf wird geladen …');
+
+  /* Ertrag: wie die Säule rechts, sonst die Tagessumme von Anker */
+  const ausWoche = istHeute ? null : a.energie?.tage?.find(x => x[0] === t)?.[1], erzeugt = ausWoche ?? e.erzeugt;
+  let punkte = e.verlauf.map(([hm, w]) => [sekunden(t, hm), w]);
   const spitze = punkte.reduce((m, p) => (p[1] > m[1] ? p : m), [0, 0]);
-  kopf.textContent = [da(e.erzeugt) ? kwh(e.erzeugt) + ' erzeugt' : '',
-    spitze[1] > 0 ? 'Spitze ' + watt(spitze[1]) + ' um ' + datum(spitze[0], { hour: '2-digit', minute: '2-digit' }) : ''].filter(Boolean).join(' · ');
-  if (erster < 0) return chart.meldung('Heute noch kein Solarstrom.');
-  punkte = punkte.slice(Math.max(0, erster - 1));    // die Nacht davor weglassen
+  const sonne = stunden(e.verlauf);
+  tagWert('solTagErzeugt', da(erzeugt) ? kwh(erzeugt) : '–', istHeute ? 'seit 0 Uhr' : '');
+  tagWert('solTagSchnitt', sonne.length ? wh(sonne.reduce((s, w) => s + w, 0) / sonne.length) : '–',
+    sonne.length ? `über ${sonne.length} ${sonne.length === 1 ? 'Stunde' : 'Stunden'} mit Ertrag` : '');
+  tagWert('solTagSpitze', spitze[1] > 0 ? watt(spitze[1]) : '–', spitze[1] > 0 ? 'um ' + datum(spitze[0], { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : '');
+
+  const erster = punkte.findIndex(p => p[1] > 0);
+  let letzter = punkte.length - 1;
+  while (letzter > erster && !(punkte[letzter][1] > 0)) letzter--;
+  if (erster < 0) return chart.meldung(istHeute ? 'Heute noch kein Solarstrom.' : 'An diesem Tag kein Solarstrom.');
+  punkte = punkte.slice(Math.max(0, erster - 1), letzter + 2);   // die Nacht davor und danach weglassen
   if (punkte.length < 2) return chart.meldung('Gerade erst die ersten Werte – gleich mehr.');
   chart.setze({ punkte, abNull: true, wertText: watt, zeitText, achse,
-    beschreibung: `Solarleistung heute, höchstens ${watt(spitze[1])}` });
+    beschreibung: `Solarleistung ${istHeute ? 'heute' : 'am ' + d.toLocaleDateString('de-DE')}, höchstens ${watt(spitze[1])}` });
 }
 
 /* ================= Mit Anker verbinden ================= */
 let landGesetzt = false;
 function zeigeEinrichten() {
-  const ak = daten.anker, offen = !ak.verbunden;
+  const ak = daten.anker, offen = !ak.verbunden, ohneServer = anker.ohneServer;
   $('akEinrichten').hidden = !offen;
   $('solInhalt').hidden = offen;
   $('akTrennen').hidden = offen;
@@ -256,7 +287,7 @@ async function verbinden(e) {
 }
 
 async function trennen() {
-  if (!confirm('Verbindung zur Anker-Cloud trennen? Die Seite Solar zeigt dann auf allen Geräten nichts mehr an, bis wieder verbunden wird.')) return;
+  if (!confirm('Verbindung zur Anker-Cloud trennen? Die Seite Solar und das Balkonkraftwerk zeigen dann auf allen Geräten nichts mehr an, bis wieder verbunden wird.')) return;
   try { await senden('trennen'); } catch (err) { alert('Trennen hat nicht geklappt: ' + err.message); }
 }
 
@@ -266,20 +297,16 @@ export function starteSolar() {
   $('akForm').addEventListener('submit', verbinden);
   $('akTrennen').onclick = trennen;
   ['akEmail', 'akPasswort'].forEach(id => $(id).addEventListener('input', () => { $('akFehler').textContent = ''; }));
+  const gezeigt = () => tag || key(new Date());
+  $('solTagZurueck').onclick = () => waehleTag(plusTage(gezeigt(), -1));
+  $('solTagWeiter').onclick = () => waehleTag(plusTage(gezeigt(), 1));
+  $('solTagHeute').onclick = () => waehleTag(key(new Date()));
 
-  let warVerbunden = daten.anker.verbunden;
-  if (!warVerbunden) vergessen();
-  beiAenderung(() => {                               // verbunden oder getrennt – auch von einem anderen Gerät aus
-    const jetzt = daten.anker.verbunden;
-    if (jetzt !== warVerbunden) { vergessen(); warVerbunden = jetzt; if (jetzt) holen(true); }
-    zeige();
+  beiAnker(() => { if (!daten.anker.verbunden) tagDaten.clear(); zeige(); });
+  beiAenderung(zeige);                             // z. B. Hinweis nach einer abgelehnten Anmeldung, Sperre
+  /* Wer länger weg war, sieht beim Öffnen wieder heute */
+  document.addEventListener('seitenwechsel', e => {
+    if (e.detail === 'Solar' && tag && Date.now() - gewaehltUm > ZURUECK_NACH_MS) { tag = ''; zeige(); }
   });
-  beiStatus(z => { const ohne = z === 'lokal'; if (ohne !== ohneServer) { ohneServer = ohne; zeige(); } });
-
   zeige();
-  holen();
-  const sichtbar = () => !document.hidden && !document.querySelector('.sol').inert;
-  setInterval(() => { if (sichtbar()) holen(); }, SOLAR_ALLE_SEK * 1000);
-  document.addEventListener('seitenwechsel', e => { if (e.detail === 'Solar') holen(); });
-  document.addEventListener('visibilitychange', () => { if (sichtbar()) holen(); });
 }

@@ -90,7 +90,7 @@ async function spAktualisieren() {
 }
 function spZeigen() {
   const s = spStatus, it = s?.item;
-  $('spotify').classList.toggle('leer', !it);      // läuft nichts: statt Cover und Liste nur die Note (style.css)
+  $('spotify').classList.toggle('leer', !it);      // läuft nichts: statt Cover und Liste nur das Spotify-Logo (style.css)
   $('spSong').textContent = it ? it.name : 'Gerade läuft nichts';
   $('spKuenstler').textContent = !it ? 'Über „Musik“ ein Lied auswählen'
     : (it.artists || []).map(a => a.name).join(', ') || it.show?.name || '';

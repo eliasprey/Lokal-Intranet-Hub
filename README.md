@@ -1,7 +1,7 @@
 # Lokal-Intranet-Hub
 
 Startseite für das Wandtablet und den PC. Die Seite läuft im Browser; ein kleiner Python-Server
-(`server/server.py`, nur Standardbibliothek) liefert sie aus und speichert Termine, Urlaube, Notizen und Shortcuts
+(`server/server.py`, nur Standardbibliothek) liefert sie aus und speichert Termine, Urlaube und Shortcuts
 in einer SQLite-Datenbank – so sind auf jedem Gerät dieselben Daten. Aus dem Internet kommen nur das Wetter
 (Deutscher Wetterdienst über Bright Sky) und – wenn eingerichtet – das Depot aus Parqet, die Werte der Anker
 Solarbank, Spotify und die Termine aus Google Kalender. Die Schrift ist die des Geräts (Systemschrift), es wird keine nachgeladen.
@@ -10,7 +10,7 @@ Solarbank, Spotify und die Termine aus Google Kalender. Die Schrift ist die des 
 
 ```
 Lokal-Intranet-Hub/
-├─ server/server.py        Webserver + Datenbank (SQLite) für Termine, Urlaube, Notizen; holt das Depot aus Parqet und die Solarbank aus der Anker-Cloud
+├─ server/server.py        Webserver + Datenbank (SQLite) für Termine, Urlaube, Shortcuts; holt das Depot aus Parqet und die Solarbank aus der Anker-Cloud
 ├─ src/                    ← nur dieser Ordner wird im Browser ausgeliefert
 │  ├─ index.html           Aufbau der Seite (nur HTML)
 │  ├─ config.js            Einstellungen, die der Docker-Container beim Start einträgt (sonst leer)
@@ -29,11 +29,12 @@ Lokal-Intranet-Hub/
 │  │  ├─ kalender.js       Kalender (nur anzeigen), Tagesansicht, „Nächste 7 Tage“
 │  │  ├─ google.js         Termine aus Google Kalender (nur lesen), Verbinden unter Einstellungen → Kalender
 │  │  ├─ wetter.js         Wetter
-│  │  ├─ notizen.js        Karte „Notiz“ im Dashboard
+│  │  ├─ balkon.js         Karte „Balkonkraftwerk“ im Dashboard und das Kabel am Haus, durch das Strom fließt
 │  │  ├─ spotify.js        Spotify-Player
 │  │  ├─ finanzen.js       Seite „Finanzen“: Depot aus Parqet (Wert, Gewinn, Verlauf, Positionen), Parqet verbinden
 │  │  ├─ diagramm.js       Verlaufsdiagramm (SVG) für die Seiten „Finanzen“ und „Solar“
-│  │  ├─ solar.js          Seite „Solar“: Anker Solarbank (jetzt, heute, letzte 7 Tage, Geräte), mit Anker verbinden
+│  │  ├─ anker.js          Werte der Anker Solarbank holen (für Solar und Dashboard gemeinsam)
+│  │  ├─ solar.js          Seite „Solar“: Anker Solarbank (jetzt, Verlauf je Tag, letzte 7 Tage, Geräte), mit Anker verbinden
 │  │  ├─ einstellungsfenster.js  Fenster „Einstellungen“: Versionsverwaltung, persönliche Angaben, Intranet-Name, Auflösung, Sicherheit
 │  │  ├─ aufloesung.js     Seite für FullHD, WQHD oder 3K vergrößern/verkleinern (Einstellungen → Auflösung)
 │  │  ├─ sicherheit.js     PIN für die Einstellungen, Konfiguration auf den Seiten sperren
@@ -66,7 +67,7 @@ Kopfzeile (Begrüßung, Vollbild, Sync, Pfeile) bleibt immer stehen.
 │ ⌖  │            ┌─Haus─┐ ☁                 │ [ Cover │ Playlist ]   │ │
 │    │            └──────┘                   │ Titel        ⏮ ▶ ⏭     │ │
 │    │  (Winter)(Nacht)  (↑ 08:04)(↓ 16:13)   │ ▏Playlist · …         │ │
-│ ⇥  │ [Wetter · 7 Tage]   [Nächste 7 Tage]   [Notiz]                   │
+│ ⇥  │ [Wetter · 7 Tage]   [Nächste 7 Tage]   [Balkonkraftwerk]         │
 │ ⚙  │                                                                  │
 └────┴──────────────────────────────────────────────────────────────────┘
 ```
@@ -94,6 +95,10 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
   - **Rauch aus dem Kamin**, wenn es draußen kälter als 10 °C ist oder von November bis März (`RAUCH` in
     `einstellungen.js`). Er weht mit dem Wind: bei Westwind nach rechts, bei Ostwind nach links.
   - Unten links Jahreszeit und Tageszeit, unten rechts Sonnenauf- und -untergang (je ein Chip).
+  - **Kabel des Balkonkraftwerks** (`balkon.js`, ist Anker verbunden): Bekommt die Solarbank Sonnenstrom, fließt er
+    sichtbar von den Solarmodulen am Geländer zur Solarbank; gibt sie Strom ins Haus, fließt er von ihr zur Steckdose
+    an der Wand – limettengrün, kommt er (auch) aus dem Akku, gelb. Je mehr Watt, desto schneller. Fließt nichts,
+    liegt nur das Kabel da. Ein Lämpchen an der Solarbank leuchtet, solange der Akku lädt (grün) oder entlädt (gelb).
   - Ist am Gerät „Bewegung reduzieren“ eingestellt, steht das Wetter still und der Rauch ist aus.
 - **Uhr & Datum** (`uhr.js`): Wird jede Sekunde aktualisiert; die Uhrzeit steht groß oben links im Bild
   „Mein Zuhause“, jede Ziffer rollt beim Wechsel. Zeigt außerdem die Begrüßung
@@ -139,24 +144,31 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
   Links oben die Werte von jetzt: **Solar** (bei mehreren Eingängen je PV-Eingang), **Akku** mit Ladestand als Balken und
   ob er gerade lädt oder entlädt, **Ins Haus** (Ausgang der Solarbank) und – nur mit Anker Smart Meter oder Shelly – der
   **Hausverbrauch** (mit dem Anteil, der nicht aus dem Netz kommt) und das **Netz** (Bezug oder Einspeisung). Darunter
-  die **Solarleistung heute** als Verlauf, mit der Erzeugung in kWh und der Spitze. Rechts der **Ertrag der letzten
-  7 Tage** als Säulen (heute limettengrün), die Summen **seit Inbetriebnahme** (Strom, CO₂, gespartes Geld – so, wie
+  die **Solarleistung eines Tages** als Verlauf (Nacht davor und danach weggelassen) mit dem **Ertrag** in kWh,
+  dem **Ø pro Stunde** und der **Spitze**. Ø pro Stunde = Ertrag je Stunde, gemittelt nur über die Stunden, in denen
+  Strom erzeugt wurde (im Mittel mindestens 5 W) – Nachtstunden zählen also nicht mit. Mit **‹ ›** blättert man Tag für
+  Tag zurück (bis gut ein Jahr), **Heute** springt zurück; wer länger als 5 Minuten weg war, sieht beim Öffnen wieder
+  heute. Rechts der **Ertrag der letzten 7 Tage** als Säulen – antippen zeigt diesen Tag links im Verlauf, der
+  gezeigte Tag ist limettengrün –, die Summen **seit Inbetriebnahme** (Strom, CO₂, gespartes Geld – so, wie
   Anker sie rechnet) und die **Geräte**. Hat das Konto mehrere Anlagen, schaltet man oben in der Karte um. Neu geholt
-  wird beim Öffnen der Seite und jede Minute, solange sie zu sehen ist; der Server fragt Anker für alle Geräte zusammen
-  höchstens einmal pro Minute, Verlauf und Tage höchstens alle 5 Minuten.
+  wird beim Öffnen von Solar oder Dashboard und jede Minute, solange eine der beiden zu sehen ist (`anker.js`); der
+  Server fragt Anker für alle Geräte zusammen höchstens einmal pro Minute, den Verlauf von heute und die letzten
+  7 Tage höchstens alle 5 Minuten, einen vergangenen Tag höchstens einmal pro Stunde.
 - **Smarthome**: Eigene Seite ganz rechts, noch ohne Inhalt.
 - **Wetter** (`wetter.js`): Aktuelles Wetter für den Ort aus den Einstellungen in den Kacheln ganz oben (Temperatur,
   Höchst/Tiefst, Wind, Luftfeuchte, Regenrisiko), im Bild „Mein Zuhause“ und in der Karte „Wetter“ eine Vorschau für heute und die nächsten 6 Tage (7 Tage):
   je Tag ein Balken von Tiefst- bis Höchstwert, dazu die Regenwahrscheinlichkeit (ab 10 %). Die Daten stammen vom Deutschen Wetterdienst (DWD) und kommen
   kostenlos und ohne Anmeldung über <https://brightsky.dev>. Sie werden alle 15 Minuten neu geladen und
   im Browser zwischengespeichert, damit nach dem Neuladen sofort etwas dasteht.
-- **Notiz** (`notizen.js`): Freies Textfeld in der Karte „Notiz“ unten im Dashboard. Wird beim Tippen automatisch
-  in der Datenbank gespeichert und gilt auf allen Geräten.
+- **Balkonkraftwerk** (`balkon.js`): Kleine Karte unten rechts im Dashboard mit der **aktuellen Produktion** (darunter,
+  was gerade ins Haus geht), dem **seit 0 Uhr produzierten** Strom (darunter gestern) und dem **Akkustand** mit Balken
+  und ob der Akku lädt oder entlädt. Antippen öffnet die Seite Solar. Ohne Verbindung zu Anker steht dort nur der
+  Hinweis, sie auf der Seite Solar einzurichten.
 - **Spotify** (`spotify.js`, Anmeldung in `server.py`): Einmal mit dem Spotify-Konto anmelden, dann steuern
   alle Geräte dasselbe Konto – auch über `http://`. Der Player zeigt oben, was gerade läuft (großes Cover), rechts
   daneben die laufende Playlist bzw. das Album zum Durchscrollen – antippen spielt ab diesem Titel (läuft nichts aus
   einer Playlist, steht dort die Warteschlange; ist die Karte sehr niedrig, z. B. am Tablet quer, bleibt die Liste
-  weg; läuft gar nichts, steht dort nur eine Note). Darunter Titel und Künstler mit vor/zurück und dem
+  weg; läuft gar nichts, steht dort nur das Spotify-Logo, `assets/spotify/logo.png`). Darunter Titel und Künstler mit vor/zurück und dem
   limettengrünen Abspielknopf, Fortschritt (springen), Wiedergabegerät und Lautstärke; ganz unten Name der Playlist
   bzw. des Albums. Über „Musik“
   öffnet sich ein Fenster zum Suchen von Liedern und mit den eigenen Playlists (ganz oben die Lieblingssongs). Ein gesuchtes Lied wird im
@@ -186,7 +198,7 @@ wird herausgerechnet. Die Wahl gilt nur für dieses Gerät (sie liegt im Browser
 
 ## Wo werden die Daten gespeichert?
 
-**Termine, Urlaube, Notizen, die Shortcuts und die persönlichen Angaben** liegen in der Datenbank auf dem Server (`intranet.db`, im Container
+**Termine, Urlaube, die Shortcuts und die persönlichen Angaben** liegen in der Datenbank auf dem Server (`intranet.db`, im Container
 unter `/data`, siehe [Installation auf Linux](#installation-auf-linux)). Jedes Gerät – PC, Tablet, Handy – sieht dieselben Einträge.
 
 - Jede Änderung erscheint sofort und wird an den Server geschickt. Die anderen Geräte sehen sie ebenfalls
@@ -199,7 +211,7 @@ unter `/data`, siehe [Installation auf Linux](#installation-auf-linux)). Jedes G
   durch den Stand der Datenbank ersetzt.
 - **Umstieg:** Was ein Gerät vor der Datenbank gespeichert hatte, schickt es beim ersten Öffnen einmalig
   an den Server. Termine und Urlaube kommen dazu, alte Notizen werden an die vorhandenen angehängt.
-  Überschrieben wird nichts.
+  Überschrieben wird nichts. (Die frühere Karte „Notiz“ gibt es nicht mehr; ihr Text bleibt in der Datenbank, Wert `notizen`.)
 
 Auch die **Parqet-Verbindung**, die **Anker-Verbindung** und die **Spotify-Anmeldung** liegen auf dem Server und gelten
 für alle Geräte. Das Depot selbst liegt in Parqet, die Werte der Solarbank in der Anker-Cloud; jeder Browser merkt sich
@@ -222,13 +234,13 @@ Einträge ändern. Die Seite deshalb nicht ungeschützt ins Internet stellen.
 | Name, Ort (Wetter, Sonne, Feiertage), Name des Intranets | Einstellungen → Persönliche Angaben / Intranet-Name |
 | Anzahl Tage in der Karte „Wetter“ | `WETTER_TAGE` in `src/js/einstellungen.js` |
 | Anker Solarbank verbinden oder trennen | auf der Seite Solar (siehe [Anker Solarbank verbinden](#anker-solarbank-verbinden)) |
-| Wie oft die Solarbank neu geholt wird | `SOLAR_ALLE_SEK` in `src/js/einstellungen.js` (der Server fragt Anker höchstens alle `ANKER_SEK` Sekunden, Verlauf und Tage alle `ANKER_ENERGIE_SEK`, `server/server.py`) |
+| Wie oft die Solarbank neu geholt wird | `SOLAR_ALLE_SEK` in `src/js/einstellungen.js` (der Server fragt Anker höchstens alle `ANKER_SEK` Sekunden, Verlauf und Tage alle `ANKER_ENERGIE_SEK`, einen vergangenen Tag alle `ANKER_TAG_SEK`, `server/server.py`) |
 | Wie oft das Depot aus Parqet neu geholt wird | `FINANZEN_ALLE_SEK` in `src/js/einstellungen.js` (der Server fragt Parqet höchstens alle `PARQET_SEK` Sekunden, `server/server.py`) |
 | Uhrzeiten für Morgen / Mittag / Abend / Nacht | `ZEITEN` in `src/js/einstellungen.js` |
 | Begrüßungstexte | `GRUSS` in `src/js/einstellungen.js` |
 | Anzahl Tage in der Übersicht | `UEBERSICHT_TAGE` in `src/js/einstellungen.js` |
 | Farben (Hintergrund, Karten, Akzent-Limette) | Variablen in `:root` oben in `src/css/style.css` |
-| Haus im Bild „Mein Zuhause“ | `haus.png` in `src/assets/haus/` ersetzen (PNG mit Transparenz), dann in `HAUS` in `src/js/einstellungen.js` Größe, Kamin und Wetterbereich anpassen |
+| Haus im Bild „Mein Zuhause“ | `haus.png` in `src/assets/haus/` ersetzen (PNG mit Transparenz), dann in `HAUS` in `src/js/einstellungen.js` Größe, Kamin, Wetterbereich und das Kabel des Balkonkraftwerks (`kabel`, SVG-Pfade in Bildpunkten) anpassen |
 | Wann Rauch aus dem Kamin steigt | `RAUCH` in `src/js/einstellungen.js` (Temperatur und Monate) |
 | Blitz im Gewitter an/aus | `BLITZ` in `src/js/einstellungen.js` |
 
@@ -259,6 +271,9 @@ Umgebungsvariablen setzen, z. B.
 `http://127.0.0.1:8080/?zeit=2027-01-15T19:00&wetter=schnee` für eine verschneite Winternacht. Das gilt nur fürs
 Bild, die Kacheln zeigen weiter das echte Wetter. `?temperatur=…` setzt die Außentemperatur fürs Bild (Rauch aus
 dem Kamin), z. B. `?zeit=2027-07-15T13:00&wetter=sonne&temperatur=24` für einen Sommertag ohne Rauch.
+
+**Strom im Kabel am Haus ansehen (ohne Anker):** `?strom=solar` – die Sonne lädt den Akku und versorgt das Haus –
+oder `?strom=akku` – abends kommt der Strom aus dem Akku. Das gilt nur fürs Kabel, die Karte zeigt die echten Werte.
 
 ## Google Kalender verbinden
 

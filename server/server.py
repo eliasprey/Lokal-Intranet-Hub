@@ -58,6 +58,8 @@ Schnittstelle:
                               solar, ausgang, akku, online, fehler }], statistik: { erzeugt, co2, gespart: { wert, einheit } },
                               energie: { datum, erzeugt, verlauf: [['HH:MM', W]], tage: [['JJJJ-MM-TT', kWh]] } | null,
                               energieFehler }] } – Solarbank aus der Anker-Cloud, Leistung in Watt, Akku + = lädt (siehe ak_szene())
+  GET  /api/anker/tag?anlage=…&datum=JJJJ-MM-TT → { datum, erzeugt, verlauf: [['HH:MM', W]] } – Solarleistung eines Tages
+                                           (höchstens 400 Tage zurück)
   POST /api/anker/verbinden         ← { email, passwort, land } – einmal anmelden; gespeichert wird nur das verschlüsselte Passwort
   POST /api/anker/trennen
   GET  /api/google?von=JJJJ-MM-TT&bis=JJJJ-MM-TT → { kalender: [{ id, name, fehler }], termine: { 'JJJJ-MM-TT': [{ zeit, text, von?, bis? }] } }
@@ -1239,6 +1241,8 @@ ANKER_KOPF = {'User-Agent': 'intranet-server/1.0', 'Content-Type': 'application/
 ANKER_SEK = 50                           # so lange gelten die Werte von jetzt (für alle Geräte)
 ANKER_ENERGIE_SEK = 300                  # so lange gelten Tagesverlauf und die letzten 7 Tage
 ANKER_ANLAGEN_SEK = 600                  # so lange gilt die Liste der Anlagen im Konto
+ANKER_TAG_SEK = 3600                     # ein vergangener Tag (api/anker/tag) gilt so lange, dann wird er neu geholt
+ANKER_TAGE_ZURUECK = 400                 # so viele Tage zurück lässt sich der Verlauf abrufen
 ANKER_PAUSE_SEK = 300                    # nach einer misslungenen Anmeldung so lange nicht von selbst neu versuchen
 ANKER_MODELLE = {'A17C0': 'Solarbank E1600', 'A17C1': 'Solarbank 2 E1600 Pro', 'A17C2': 'Solarbank 2 E1600 AC',
                  'A17C3': 'Solarbank 2 E1600 Plus', 'A17C5': 'Solarbank 3 E2700 Pro', 'AE103': 'Solarbank 4 E5000 Pro',
@@ -1255,7 +1259,7 @@ ANKER_MELDUNGEN = {
 ANKER_NEU_ANMELDEN = (401, 403, 26084)   # Zugang abgelaufen → einmal neu anmelden
 ANKER_ABGELEHNT = (26108, 26156, 26052, 26070)   # Anmeldung abgelehnt (z. B. Passwort geändert) → Verbindung trennen
 ak = {'token': None, 'gtoken': None, 'ablauf': 0.0, 'angemeldet': 0.0, 'pause': (0.0, ''), 'anlagen': (0.0, None),
-      'stand': None, 'energie': {}}
+      'stand': None, 'energie': {}, 'tage': {}}
 ak_abruf = threading.Lock()              # immer nur eine Anfrage an Anker; auch Verbinden und Trennen warten darauf
 
 
@@ -1376,6 +1380,7 @@ def ak_speichern(k, melden=True):
 def ak_vergessen():
     ak.update(token=None, gtoken=None, ablauf=0.0, angemeldet=0.0, pause=(0.0, ''), anlagen=(0.0, None), stand=None)
     ak['energie'].clear()
+    ak['tage'].clear()
 
 
 def ak_getrennt(k, fehler=''):
@@ -1554,21 +1559,36 @@ def ak_szene(s):
         'geraete': geraete, 'statistik': statistik}
 
 
+def ak_kwh(verlauf):
+    """Ertrag aus dem Verlauf [['HH:MM', W]] (Trapezregel), falls Anker keine Tagessumme nennt"""
+    minuten = [(int(hm[:2]) * 60 + int(hm[3:]), w) for hm, w in verlauf]
+    return round(sum((w1 + w2) / 2 * (m2 - m1) / 60 for (m1, w1), (m2, w2) in zip(minuten, minuten[1:])) / 1000, 2)
+
+
+def ak_tag(id_, datum, heute):
+    """Solarleistung eines Tages: Verlauf (Watt, alle paar Minuten) und Ertrag (kWh). Heute nur bis jetzt."""
+    d = ak_api('power_service/v1/site/energy_analysis', {
+        'site_id': id_, 'device_sn': '', 'type': 'day', 'device_type': 'solar_production',
+        'start_time': datum.isoformat(), 'end_time': datum.isoformat()})
+    bis = datetime.datetime.now(HEIMAT).strftime('%H:%M') if datum == heute else '23:59'   # ohne '24:00'
+    verlauf = [[p['time'], w] for p in d.get('power') or [] if isinstance(p, dict)
+               and re.fullmatch(r'\d\d:\d\d', str(p.get('time'))) and p['time'] <= bis and (w := ak_zahl(p.get('value'))) is not None]
+    erzeugt = ak_zahl(d.get('solar_total'))
+    return {'datum': datum.isoformat(), 'erzeugt': erzeugt if erzeugt is not None else ak_kwh(verlauf) if verlauf else None,
+            'verlauf': verlauf}
+
+
 def ak_energie(id_, heute):
-    """Solarertrag: heute im Verlauf (Watt, alle paar Minuten) und je Tag der letzten 7 Tage (kWh)"""
-    def abfrage(art, von):
-        return ak_api('power_service/v1/site/energy_analysis', {
-            'site_id': id_, 'device_sn': '', 'type': art, 'device_type': 'solar_production',
-            'start_time': von.isoformat(), 'end_time': heute.isoformat()})
-    tag, woche = abfrage('day', heute), abfrage('week', heute - datetime.timedelta(days=6))
-    jetzt = datetime.datetime.now(HEIMAT).strftime('%H:%M')
-    verlauf = [[p['time'], w] for p in tag.get('power') or [] if isinstance(p, dict)
-               and re.fullmatch(r'\d\d:\d\d', str(p.get('time'))) and p['time'] <= jetzt and (w := ak_zahl(p.get('value'))) is not None]
+    """Solarertrag: heute im Verlauf und je Tag der letzten 7 Tage (kWh)"""
+    tag = ak_tag(id_, heute, heute)
+    woche = ak_api('power_service/v1/site/energy_analysis', {
+        'site_id': id_, 'device_sn': '', 'type': 'week', 'device_type': 'solar_production',
+        'start_time': (heute - datetime.timedelta(days=6)).isoformat(), 'end_time': heute.isoformat()})
     tage = [[p['time'], w] for p in woche.get('power') or [] if isinstance(p, dict)
             and DATUM.fullmatch(str(p.get('time'))) and (w := ak_zahl(p.get('value'))) is not None]
     # erzeugt heute: die Tagessumme der Woche ist oft aktueller als die der Tagesabfrage – der größere Wert gilt
-    werte = [w for w in (ak_zahl(tag.get('solar_total')), dict(tage).get(heute.isoformat())) if w is not None]
-    return {'datum': heute.isoformat(), 'erzeugt': max(werte) if werte else None, 'verlauf': verlauf, 'tage': tage}
+    werte = [w for w in (tag['erzeugt'], dict(tage).get(heute.isoformat())) if w is not None]
+    return {**tag, 'erzeugt': max(werte) if werte else None, 'tage': tage}
 
 
 def ak_energie_holen(id_):
@@ -1591,23 +1611,53 @@ def ak_energie_holen(id_):
     return neu, fehler
 
 
+def ak_anlagen():
+    """Anlagen im Konto: [{ id, name }]. Nur mit gehaltenem ak_abruf aufrufen."""
+    zeit, anlagen = ak['anlagen']
+    if anlagen is None or time.time() - zeit >= ANKER_ANLAGEN_SEK:
+        d = ak_api('power_service/v1/site/get_site_list', {})
+        anlagen = [{'id': str(a['site_id']), 'name': str(a.get('site_name') or 'Solaranlage')}
+                   for a in d.get('site_list') or [] if isinstance(a, dict) and a.get('site_id')][:10]
+        ak['anlagen'] = (time.time(), anlagen)
+    return anlagen
+
+
 def ak_stand():
     with ak_abruf:
         if ak['stand'] and time.time() - ak['stand'][0] < ANKER_SEK:
             return ak['stand'][1]
-        zeit, anlagen = ak['anlagen']
-        if anlagen is None or time.time() - zeit >= ANKER_ANLAGEN_SEK:
-            d = ak_api('power_service/v1/site/get_site_list', {})
-            anlagen = [{'id': str(a['site_id']), 'name': str(a.get('site_name') or 'Solaranlage')}
-                       for a in d.get('site_list') or [] if isinstance(a, dict) and a.get('site_id')][:10]
-            ak['anlagen'] = (time.time(), anlagen)
         liste = []
-        for a in anlagen:
+        for a in ak_anlagen():
             eintrag = {**a, **ak_szene(ak_api('power_service/v1/site/get_scen_info', {'site_id': a['id']}))}
             eintrag['energie'], eintrag['energieFehler'] = ak_energie_holen(a['id'])
             liste.append(eintrag)
         neu = {'stand': time.time(), 'anlagen': liste}
         ak['stand'] = (time.time(), neu)
+        return neu
+
+
+def ak_tag_holen(id_, datum):
+    """Ein Tag für api/anker/tag → { datum, erzeugt, verlauf }. Heute kommt aus dem Stand (ak_energie_holen),
+    vergangene Tage ändern sich kaum und gelten eine Stunde."""
+    with ak_abruf:
+        heute = datetime.datetime.now(HEIMAT).date()
+        if not datetime.timedelta(0) <= heute - datum <= datetime.timedelta(days=ANKER_TAGE_ZURUECK):
+            raise Ungueltig(f'Nur die letzten {ANKER_TAGE_ZURUECK} Tage')
+        if id_ not in {a['id'] for a in ak_anlagen()}:
+            raise Ungueltig('Diese Anlage gibt es im Anker-Konto nicht')
+        if datum == heute:
+            e, fehler = ak_energie_holen(id_)
+            if e is None or e['datum'] != heute.isoformat():
+                raise AnkerFehler(502, fehler or 'Verlauf gerade nicht abrufbar')
+            return {k: e[k] for k in ('datum', 'erzeugt', 'verlauf')}
+        schluessel = (id_, datum.isoformat())
+        zeit, alt = ak['tage'].get(schluessel, (0.0, None))
+        if alt is not None and time.time() - zeit < ANKER_TAG_SEK:
+            return alt
+        neu = ak_tag(id_, datum, heute)
+        ak['tage'][schluessel] = (time.time(), neu)
+        while len(ak['tage']) > 60:          # nicht endlos sammeln: den ältesten Abruf vergessen
+            del ak['tage'][min(ak['tage'], key=lambda k: ak['tage'][k][0])]
         return neu
 
 
@@ -1653,6 +1703,8 @@ class Anfrage(SimpleHTTPRequestHandler):
             return self.parqet_rueckruf()
         if pfad == '/api/anker/stand':
             return self.anker_stand()
+        if pfad == '/api/anker/tag':
+            return self.anker_tag()
         if pfad == '/api/google':
             abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             try:
@@ -1705,8 +1757,21 @@ class Anfrage(SimpleHTTPRequestHandler):
             return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Unerwartete Antwort von Parqet ({e})'})
 
     def anker_stand(self):
+        return self.anker_abruf(ak_stand)
+
+    def anker_tag(self):
+        abfrage = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         try:
-            return self.antwort(HTTPStatus.OK, ak_stand())
+            datum = datetime.date.fromisoformat((abfrage.get('datum') or [''])[0])
+        except ValueError:
+            return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': 'datum fehlt oder ist falsch (JJJJ-MM-TT)'})
+        return self.anker_abruf(lambda: ak_tag_holen((abfrage.get('anlage') or [''])[0], datum))
+
+    def anker_abruf(self, abruf):
+        try:
+            daten = abruf()
+        except Ungueltig as e:
+            return self.antwort(HTTPStatus.BAD_REQUEST, {'fehler': str(e)})
         except AnkerFehler as e:
             status = e.status if e.status in (401, 403, 429, 503) else HTTPStatus.BAD_GATEWAY
             return self.antwort(status, {'fehler': str(e)})
@@ -1714,6 +1779,7 @@ class Anfrage(SimpleHTTPRequestHandler):
             return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Anker nicht erreichbar ({e})'})
         except (ValueError, KeyError, TypeError, AttributeError) as e:   # unerwartete Antwort
             return self.antwort(HTTPStatus.BAD_GATEWAY, {'fehler': f'Unerwartete Antwort von Anker ({e})'})
+        return self.antwort(HTTPStatus.OK, daten)
 
     def anker_post(self):
         try:
@@ -1929,7 +1995,7 @@ class Anfrage(SimpleHTTPRequestHandler):
 
     def log_request(self, code='-', size='-'):
         # Das regelmäßige Abfragen der Geräte nicht ins Protokoll schreiben, nur Fehler und Änderungen
-        if self.path.startswith(('/api/daten', '/api/version', '/api/spotify/web/me/player', '/api/spotify/status', '/api/parqet/depot', '/api/anker/stand', '/api/google?')) and str(code) in ('200', '204', '304'):
+        if self.path.startswith(('/api/daten', '/api/version', '/api/spotify/web/me/player', '/api/spotify/status', '/api/parqet/depot', '/api/anker/', '/api/google?')) and str(code) in ('200', '204', '304'):
             return
         if not self.path.startswith('/api/') and str(code)[0] in '23':
             return
