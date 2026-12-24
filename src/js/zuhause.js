@@ -5,7 +5,8 @@
    – aus dem Kamin steigt Rauch, wenn es draußen kälter als 10 °C ist oder November bis März (RAUCH); er weht mit dem Wind.
    Weil der Himmel hinter dem Haus liegt, verschwinden Wolken und Rauch am Dach und am Kamin wie in echt.
    Die Tageszeit kommt von uhr.js (setzeZeit), das Wetter von wetter.js (beiWetter).
-   Ausprobieren: ?wetter=regen – oder sonne, teils, bewoelkt, nebel, wind, starkregen, schneeregen, schnee, hagel, gewitter;
+   Regen zeigt es auch, wenn das Symbol nur „bewölkt“ sagt, die Station oder die Vorhersage aber Regen melden (wetter.js → bild).
+   Ausprobieren: ?wetter=regen – oder sonne, teils, bewoelkt, nebel, wind, nieselregen, starkregen, schneeregen, schnee, hagel, gewitter;
    ?temperatur=15 setzt die Außentemperatur (für den Rauch). Zusammen mit ?zeit=…, z. B.
    index.html?zeit=2027-07-15T13:00&wetter=teils&temperatur=24 */
 import { HAUS, RAUCH, BLITZ } from './einstellungen.js';
@@ -60,12 +61,12 @@ const STERNE = [[62, 52, 1.4, 0], [300, 36, 1.1, -1.3], [118, 156, 1, -2.1], [30
 const sterne = liste => liste.map(([x, y, s, v]) =>
   `<g transform="translate(${x} ${y}) scale(${s})"><path class="h-funkeln" style="--v:${v}s" d="${STERN}" fill="#f2e6c8"/></g>`).join('');
 
-/* Niederschlag fällt unter der vorderen Wolke (x 62–250) und hört über der Garage auf */
-function tropfen(n, farbe, z) {
+/* Niederschlag fällt unter der vorderen Wolke (x 62–250) und hört über der Garage auf; kurz = kleine Tropfen (Niesel) */
+function tropfen(n, farbe, z, kurz = false) {
   let s = '';
   for (let i = 0; i < n; i++) {
     s += `<g transform="translate(${zahl(62 + z() * 188)} ${zahl(222 + z() * 22)})">`
-      + `<path class="h-tropfen" style="--v:${zahl(-z())}s;--t:${zahl(.75 + z() * .3)}s" d="M0 0l-3 15" stroke="${farbe}"/></g>`;
+      + `<path class="h-tropfen" style="--v:${zahl(-z())}s;--t:${zahl(.75 + z() * .3)}s" d="${kurz ? 'M0 0l-2 9' : 'M0 0l-3 15'}" stroke="${farbe}"/></g>`;
   }
   return s;
 }
@@ -99,7 +100,7 @@ const BOEEN = ['M-10 236C50 226 110 246 170 234C214 226 236 204 220 192C206 182 
 const boeen = farbe => BOEEN.map((d, i) => `<path class="h-boe" style="--v:${zahl(-i * .9)}s" d="${d}" stroke="${farbe}"/>`).join('');
 
 /* Ein Bild je Wetter – im Bereich oben rechts, 330 × 370 Bildpunkte (HAUS.himmel = linke obere Ecke) */
-function wetterBild(art, nacht, tief, stark) {
+function wetterBild(art, nacht, tief, menge) {
   const f = k => WOLKE_FARBEN[k][nacht ? 1 : 0], z = zufall(art.length * 7919 + 1);
   const hinten = (o = {}) => wolke(140, 160, .7, f('hinten'), { zug: 22, weite: 7, ...o });
   const vorn = (k, o = {}) => wolke(38, 228, .95, f(k), o);
@@ -111,7 +112,7 @@ function wetterBild(art, nacht, tief, stark) {
     case 'mond-wolke': return sterne(STERNE.slice(0, 4)) + mond(216, 110) + wolke(26, 240, .8, f('leicht'));
     case 'nebel': return wolke(60, 196, .82, f('leicht'), { deckkraft: .45, zug: 24 }) + nebelschwaden(nacht);
     case 'wind': return hinten({ zug: 7, weite: 16 }) + wolke(30, 212, .9, f('leicht'), { zug: 6, weite: 18 }) + boeen(nacht ? '#8f9aa3' : '#aab4bc');
-    case 'regen': return hinten() + tropfen(stark ? 30 : 17, regenFarbe, z) + vorn('regen');
+    case 'regen': return hinten() + tropfen({ leicht: 11, stark: 30 }[menge] || 17, regenFarbe, z, menge === 'leicht') + vorn('regen');
     case 'gewitter': return hinten() + tropfen(14, regenFarbe, z) + blitz() + vorn('gewitter', { blitz: true });
     case 'schneeregen': return hinten() + tropfen(9, regenFarbe, z) + flocken(8, z) + vorn('regen');
     case 'schnee': return hinten() + flocken(18, z) + vorn('schnee');
@@ -149,7 +150,7 @@ function artFuer(icon, nacht) {
 
 /* ?wetter=… und ?temperatur=… zum Ausprobieren */
 const TEST_WETTER = { sonne: 'clear-day', klar: 'clear-day', teils: 'partly-cloudy-day', bewoelkt: 'cloudy', nebel: 'fog',
-  wind: 'wind', regen: 'rain', starkregen: 'rain', schneeregen: 'sleet', schnee: 'snow', hagel: 'hail', gewitter: 'thunderstorm' };
+  wind: 'wind', regen: 'rain', nieselregen: 'rain', starkregen: 'rain', schneeregen: 'sleet', schnee: 'snow', hagel: 'hail', gewitter: 'thunderstorm' };
 const suche = new URLSearchParams(location.search);
 const TEST = suche.get('wetter'), TEST_TEMP = parseFloat(suche.get('temperatur'));
 
@@ -163,17 +164,19 @@ const wetterEl = $('hWetter'), rauchEl = $('hRauchKamin');
 $('hausBuehne').style.setProperty('--seiten', String(HAUS.breite / HAUS.hoehe));
 
 let tageszeit = '', nacht = false, monat = 0;
-let jetzt = TEST ? { icon: TEST_WETTER[TEST] || TEST, niederschlag: TEST === 'starkregen' ? 5 : 0 } : null;   // null = noch kein Wetter / kein Ort
+let jetzt = TEST ? { icon: TEST_WETTER[TEST] || TEST, niederschlag: { nieselregen: .2, starkregen: 5 }[TEST] ?? null } : null;   // null = noch kein Wetter / kein Ort
 let gezeigt;
 
 function zeigen() {
-  const art = jetzt?.icon ? artFuer(jetzt.icon, nacht) : '';
+  const bild = jetzt?.bild || jetzt;                             // zuletzt gespeichertes Wetter von vorher hat noch kein bild
+  const art = bild?.icon ? artFuer(bild.icon, nacht) : '';
   const tief = !nacht && (tageszeit === 'morgens' || tageszeit === 'abends');
-  const stark = (jetzt?.niederschlag ?? 0) >= 2.5;
-  const schluessel = [art, nacht, tief, stark].join('|');
+  const mm = jetzt?.bild ? bild.mm : jetzt?.niederschlag;          // mm in der Stunde: unter 0,5 Niesel, ab 2,5 Starkregen
+  const menge = mm == null ? 'mittel' : mm < .5 ? 'leicht' : mm >= 2.5 ? 'stark' : 'mittel';
+  const schluessel = [art, nacht, tief, menge].join('|');
   if (schluessel !== gezeigt) {
     gezeigt = schluessel;
-    wetterEl.innerHTML = art ? wetterBild(art, nacht, tief, stark) : '';
+    wetterEl.innerHTML = art ? wetterBild(art, nacht, tief, menge) : '';
   }
 
   /* Rauch: kalt draußen oder Heizzeit; ohne Wetter zählt nur der Monat */

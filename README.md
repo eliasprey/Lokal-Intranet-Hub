@@ -266,7 +266,7 @@ Umgebungsvariablen setzen, z. B.
 **Andere Uhrzeit oder Jahreszeit ansehen:** Hänge `?zeit=…` an die Adresse, z. B.
 `http://127.0.0.1:5500/?zeit=2027-01-15T07:30` für einen Wintermorgen.
 
-**Anderes Wetter im Bild ansehen:** `?wetter=…` mit `sonne`, `teils`, `bewoelkt`, `nebel`, `wind`, `regen`,
+**Anderes Wetter im Bild ansehen:** `?wetter=…` mit `sonne`, `teils`, `bewoelkt`, `nebel`, `wind`, `regen`, `nieselregen`,
 `starkregen`, `schneeregen`, `schnee`, `hagel` oder `gewitter` – auch zusammen mit `?zeit=…`, z. B.
 `http://127.0.0.1:8080/?zeit=2027-01-15T19:00&wetter=schnee` für eine verschneite Winternacht. Das gilt nur fürs
 Bild, die Kacheln zeigen weiter das echte Wetter. `?temperatur=…` setzt die Außentemperatur fürs Bild (Rauch aus

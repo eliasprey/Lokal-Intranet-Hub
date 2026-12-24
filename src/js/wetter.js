@@ -46,6 +46,20 @@ function symbolJetzt(w) {
   return (w.cloud_cover > 25 ? 'partly-cloudy-' : 'clear-') + (nacht ? 'night' : 'day');
 }
 
+/* Wetter fürs Bild am Haus: Bright Sky zeigt das Regen-Symbol erst ab etwa 0,5 mm – Niesel bleibt eine graue Wolke.
+   Fürs Bild zählt darum auch, wenn die Station Niederschlag meldet (condition) oder die Vorhersage ihn für diese Stunde
+   ansagt (naechste = der nächste Vorhersage-Eintrag; seine Werte gelten für die Stunde bis dahin).
+   mm = wie viel in der Stunde, für die Menge der Tropfen (null = unbekannt) */
+function bildJetzt(w, naechste) {
+  const icon = symbolJetzt(w), mm = proStunde(w);
+  if (NIEDERSCHLAG.has(icon)) return { icon, mm };
+  if (NIEDERSCHLAG.has(w.condition)) return { icon: w.condition, mm };
+  if (naechste && NIEDERSCHLAG.has(naechste.condition) && (naechste.precipitation >= .1 || naechste.precipitation_probability >= 50)) {
+    return { icon: naechste.condition, mm: Math.max(mm ?? 0, naechste.precipitation ?? 0) };
+  }
+  return { icon, mm };
+}
+
 /* Stündliche Werte → ein Eintrag pro Tag: Min/Max, häufigstes Symbol tagsüber, höchste Regenwahrscheinlichkeit */
 function tage(stunden) {
   const nachTag = {};
@@ -84,13 +98,15 @@ async function abrufen() {
   const [jetzt, vorhersage] = await Promise.all([
     holen(`/current_weather?${ort}`),
     holen(`/weather?${ort}&date=${key(heute)}&last_date=${key(addDays(heute, WETTER_TAGE))}`)]);
-  const w = jetzt.weather;
+  const w = jetzt.weather, jetztMs = Date.now();
+  const naechste = vorhersage.weather.find(s => new Date(s.timestamp).getTime() > jetztMs);
   return {
     zeit: Date.now(),
     ort: `${o.lat},${o.lon}`,
     stand: w.timestamp,
     jetzt: { icon: symbolJetzt(w), temperatur: w.temperature, wind: w.wind_speed_10, windRichtung: w.wind_direction_10,
-      feuchte: w.relative_humidity, bewoelkung: w.cloud_cover, niederschlag: proStunde(w), sicht: w.visibility },
+      feuchte: w.relative_humidity, bewoelkung: w.cloud_cover, niederschlag: proStunde(w), sicht: w.visibility,
+      bild: bildJetzt(w, naechste) },
     tage: tage(vorhersage.weather),
   };
 }
